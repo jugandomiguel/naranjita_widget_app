@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gráfica de pastel con una rebanada separada: "liberar espacio". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M56,56 L56,32 A24,24 0 1 1 32,56 Z" />
+    <path android:fillColor="#B2DFDB" android:pathData="M51,51 L51,27 A24,24 0 0 0 27,51 Z" />
+</vector>

@@ -1,0 +1,41 @@
+package com.miguel.parejawidget
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+
+object Notifier {
+    private const val REMIND = "remind"
+    private const val UPDATE = "update"
+
+    fun ensureChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(REMIND, "Recordatorios de foto", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(UPDATE, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    private fun post(ctx: Context, id: Int, channel: String, title: String, text: String, pi: PendingIntent) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val n = NotificationCompat.Builder(ctx, channel).setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle(title).setContentText(text).setContentIntent(pi).setAutoCancel(true).build()
+        NotificationManagerCompat.from(ctx).notify(id, n)
+    }
+
+    fun remind(ctx: Context) {
+        val i = Intent(ctx, MainActivity::class.java).putExtra("shoot", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        post(ctx, 1, REMIND, "💌 ¡Mándale una foto!", "Toca para tomarla y enviarla", PendingIntent.getActivity(ctx, 1, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+
+    /** Android pide confirmar la instalación (p. ej. la primera vez): se deja como notificación. */
+    fun confirmUpdate(ctx: Context, confirm: Intent) =
+        post(ctx, 2, UPDATE, "Actualización lista", "Toca para instalarla",
+            PendingIntent.getActivity(ctx, 2, confirm, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+}
