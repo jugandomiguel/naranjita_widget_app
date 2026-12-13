@@ -58,6 +58,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
     }
     LazyVerticalGrid(
         GridCells.Fixed(3), Modifier.fillMaxSize().padding(4.dp),
+        contentPadding = PaddingValues(bottom = MenuSpace),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         days.forEach { (day, group) ->
@@ -78,7 +79,7 @@ fun MediaCell(p: GalleryPhoto, avatar: Bitmap?, onClick: () -> Unit) {
     val thumb by produceState<Bitmap?>(null, p.uri) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
     }
-    Box(Modifier.aspectRatio(1f).clickable(onClick = onClick)) {
+    Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable(onClick = onClick)) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
         Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))

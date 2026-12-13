@@ -8,7 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.miguel.parejawidget.R
 import com.miguel.parejawidget.Store
+import com.miguel.parejawidget.data.GalleryPhoto
 import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.LocalFiles
 import kotlinx.coroutines.Dispatchers
@@ -48,34 +50,41 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         }
         onDispose { profiles?.remove(); photos?.remove() }
     }
-    val tabs = listOf("📷" to "Foto", "🎨" to "Notas", "🖼️" to "Galería", "⚙️" to "Ajustes")
+    val tabs = listOf(
+        MenuTab(R.drawable.ic_home, "Foto"), MenuTab(R.drawable.ic_draw, "Notas"),
+        MenuTab(R.drawable.ic_gallery, "Galería"), MenuTab(R.drawable.ic_settings, "Ajustes"),
+    )
     val pager = rememberPagerState { tabs.size }
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f)) { page -> when (page) {
-                0 -> PhotoTab(store, shootOnStart, mediaVersion)
-                1 -> NotesTab(mediaVersion, avatarVersion) { base ->
-                    scope.launch {
-                        val photo = base?.let { withContext(Dispatchers.IO) { runCatching { loadPhoto(ctx, it.uri) }.getOrNull() } }
-                        DrawSession.start(photo)
-                        drawing = true
-                    }
-                }
-                2 -> GalleryTab(mediaVersion, avatarVersion)
-                else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
-            } }
-            // Los márgenes del sistema ya los pone la actividad.
-            NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
-                tabs.forEachIndexed { i, (icon, label) ->
-                    NavigationBarItem(
-                        selected = pager.currentPage == i,
-                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
-                        icon = { Text(icon) },
-                        label = { Text(label) },
-                    )
-                }
-            }
+    var status by remember { mutableStateOf("") }
+    val sender = rememberSender(store) { status = it }
+    // Una sola vez: al rotar o volver no se abre de nuevo.
+    var shotOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (shootOnStart && !shotOpened) { shotOpened = true; sender.photo() } }
+    fun draw(base: GalleryPhoto?) {
+        scope.launch {
+            val photo = base?.let { withContext(Dispatchers.IO) { runCatching { loadPhoto(ctx, it.uri) }.getOrNull() } }
+            DrawSession.start(photo)
+            drawing = true
         }
+    }
+    // Al enviar se muestra la pestaña Foto, que es donde se ve el avance.
+    fun send(open: () -> Unit) { scope.launch { pager.scrollToPage(0) }; open() }
+    Box(Modifier.fillMaxSize()) {
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page -> when (page) {
+            0 -> PhotoTab(store, status, { status = it }, mediaVersion)
+            1 -> NotesTab(mediaVersion, avatarVersion) { draw(it) }
+            2 -> GalleryTab(mediaVersion, avatarVersion)
+            else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
+        } }
+        FloatingMenu(
+            tabs, pager.currentPage,
+            listOf(
+                MenuAction(R.drawable.ic_camera, "Foto") { send(sender.photo) },
+                MenuAction(R.drawable.ic_video, "Video") { send(sender.video) },
+                MenuAction(R.drawable.ic_gallery, "Desde la galería") { send(sender.gallery) },
+                MenuAction(R.drawable.ic_draw, "Dibujar") { draw(null) },
+            ),
+        ) { scope.launch { pager.animateScrollToPage(it) } }
         // Encima de todo, para que deslizar al dibujar no cambie de pestaña.
         if (drawing) Surface(Modifier.fillMaxSize()) { DrawScreen(store) { drawing = false } }
     }

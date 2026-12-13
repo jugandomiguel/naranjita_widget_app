@@ -26,7 +26,7 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Uni
     var showQr by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var hours by remember { mutableIntStateOf(store.reminderHours) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ProfilePhoto(store, onAvatarChanged)
         var keep by remember { mutableStateOf(store.keepOriginalVideo) }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

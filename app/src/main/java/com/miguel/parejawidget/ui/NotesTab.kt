@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Dibujos enviados y recibidos. [onDraw] abre el editor, vacío o encima de uno de ellos. */
+/** Dibujos enviados y recibidos. [onDraw] abre el editor encima de uno de ellos. */
 @Composable
 fun NotesTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto?) -> Unit) {
     val ctx = LocalContext.current
@@ -32,15 +32,13 @@ fun NotesTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto?) -> U
     LaunchedEffect(mediaVersion, reload) { drawings = withContext(Dispatchers.IO) { LocalFiles.drawings(ctx) } }
 
     Box(Modifier.fillMaxSize()) {
-        if (drawings.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay dibujos 🎨") }
+        if (drawings.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Toca ＋ para hacer el primer dibujo 🎨") }
         else LazyVerticalGrid(
             GridCells.Fixed(2), Modifier.fillMaxSize().padding(4.dp),
+            contentPadding = PaddingValues(bottom = MenuSpace),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items(drawings, key = { it.uri.toString() }) { d -> MediaCell(d, if (d.sent) me else partner) { selected = d } }
-        }
-        ExtendedFloatingActionButton(onClick = { onDraw(null) }, Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
-            Text("✏️ Dibujar")
         }
     }
     selected?.let { d ->

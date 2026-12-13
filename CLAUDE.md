@@ -15,8 +15,10 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 |---|---|
 | `MainActivity.kt`, `ParejaApp.kt` | Arranque, tema, caché de Firestore (20 MB), programa los workers |
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
-| `ui/HomeScreen.kt` | Menú inferior, pestañas deslizables y escucha en vivo (fotos y perfiles) |
+| `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
+| `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
+| `ui/Theme.kt` | Naranja sobre crema, formas redondeadas (solo claro) |
 | `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
 | `data/Dates.kt` | Fecha desde el nombre de archivo y encabezados de la galería |
@@ -71,7 +73,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.4.0**; `main` al día. Las tres etapas del plan
+Publicada la **0.5.0**; `main` al día. Las tres etapas del plan
 `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md` están hechas.
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
@@ -80,13 +82,17 @@ Publicada la **0.4.0**; `main` al día. Las tres etapas del plan
 - [x] 0.3.1 barras de carga, botón «Actualizar» bloqueado mientras trabaja, pestañas deslizables, video
       reproducible desde Foto y arreglo del widget que no se refrescaba (Miguel actualizó; widget sin probar)
 - [x] 0.4.0 menú abajo y dibujos tipo Noteit
+- [x] 0.5.0 menú flotante con botón ＋ y tema naranja
 
 ## Siguiente
+
+La 0.5.0 (menú flotante, ＋ para enviar, tema naranja) está publicada: falta que Miguel la pruebe en su
+teléfono. Enviar desde el menú ＋ no se ha probado.
 
 No hay etapa en curso: esperar a que Miguel pruebe la 0.4.0 en su teléfono y diga qué falla o qué quiere.
 
 Por confirmar en el teléfono real:
-- Actualizar a la 0.4.0 muestra la barra de descarga y el botón gris.
+- (Confirmado) Miguel actualizó a la 0.4.0 y la barra de carga funciona.
 - Menú abajo, dibujar, agrandar un texto o emoji con dos dedos, color de fondo, enviar.
 - Los dos widgets cambian al recibir varias cosas seguidas (pendiente desde la 0.3.1).
 

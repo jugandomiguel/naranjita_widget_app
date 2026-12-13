@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Sigue el modo claro/oscuro del sistema (la ventana, antes de que Compose pinte). -->
-    <style name="Theme.ParejaWidget" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <!-- La app solo tiene tema claro: fondo crema también en las barras del sistema. -->
+    <style name="Theme.ParejaWidget" parent="@android:style/Theme.DeviceDefault.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/cream</item>
+        <item name="android:statusBarColor">@color/cream</item>
+        <item name="android:navigationBarColor">@color/cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

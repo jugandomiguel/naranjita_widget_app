@@ -12,6 +12,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,65 +45,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PhotoTab(store: Store, shootOnStart: Boolean, mediaVersion: Int) {
+fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVersion: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var partner by remember { mutableStateOf<Bitmap?>(LocalFiles.partnerThumb(ctx)) }
     var partnerTs by remember { mutableLongStateOf(LocalFiles.partnerTs(ctx)) }
-    var status by remember { mutableStateOf("") }
     var update by remember { mutableStateOf<RemoteVersion?>(null) }
-    val shot = remember { File(ctx.cacheDir, "shots").apply { mkdirs() }.let { File(it, "shot.jpg") } }
-    val uri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shot) }
-
-    val videoShot = remember { File(shot.parentFile, "video.mp4") }
-    val videoUri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", videoShot) }
     var partnerVideo by remember { mutableStateOf(LocalFiles.partnerIsVideo(ctx)) }
     fun refreshPartner() {
         partner = LocalFiles.partnerThumb(ctx); partnerTs = LocalFiles.partnerTs(ctx); partnerVideo = LocalFiles.partnerIsVideo(ctx)
     }
-    fun sendVideo(source: () -> InputStream, fromCamera: Boolean) {
-        scope.launch {
-            status = "Preparando el video…"
-            runCatching { withContext(Dispatchers.IO) { enqueueVideo(ctx, store, source, fromCamera) } }
-                .onSuccess { long ->
-                    status = if (long) "El video dura más de ${Videos.MAX_SECONDS} s: se envía solo el principio" else ""
-                    store.lastSentTs = System.currentTimeMillis()
-                }
-                .onFailure { status = "No se pudo leer ese video" }
-            if (fromCamera) videoShot.delete()
-        }
-    }
-    val recorder = rememberLauncherForActivityResult(remember { ShortVideo() }) { ok ->
-        if (ok) sendVideo({ videoShot.inputStream() }, fromCamera = true)
-    }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (!ok) return@rememberLauncherForActivityResult
-        scope.launch {
-            withContext(Dispatchers.IO) { enqueuePhoto(ctx, shot.readBytes()); shot.delete() }
-            store.lastSentTs = System.currentTimeMillis()
-        }
-    }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
-        if (picked == null) return@rememberLauncherForActivityResult
-        if (ctx.contentResolver.getType(picked)?.startsWith("video/") == true) {
-            sendVideo({ checkNotNull(ctx.contentResolver.openInputStream(picked)) }, fromCamera = false)
-        } else scope.launch {
-            runCatching { withContext(Dispatchers.IO) { enqueuePhoto(ctx, LocalFiles.readAsJpeg(ctx, picked)) } }
-                .onSuccess { status = ""; store.lastSentTs = System.currentTimeMillis() }
-                .onFailure { status = "No se pudo leer esa imagen" }
-        }
-    }
-    // Una sola vez: al volver a la pestaña deslizando no se abre de nuevo.
-    var shotOpened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (shootOnStart && !shotOpened) { shotOpened = true; camera.launch(uri) } }
-
     LaunchedEffect(mediaVersion) { refreshPartner() }
     LaunchedEffect(Unit) {
         runCatching { Updater.checkForUpdate(BuildConfig.VERSION_CODE) }.onSuccess { update = it }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.fillMaxWidth().weight(1f)) {
+    Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+        Card(Modifier.fillMaxSize()) {
             val b = partner
             if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de tu pareja 💌") }
             else Box(Modifier.fillMaxSize().clickable(enabled = partnerVideo) {
@@ -111,29 +71,23 @@ fun PhotoTab(store: Store, shootOnStart: Boolean, mediaVersion: Int) {
                     val saved = withContext(Dispatchers.IO) {
                         LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == partnerTs }
                     }
-                    if (saved != null) { status = ""; openMedia(ctx, saved) }
-                    else status = "El video todavía se está descargando"
+                    if (saved != null) { onStatus(""); openMedia(ctx, saved) }
+                    else onStatus("El video todavía se está descargando")
                 }
             }) {
                 Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (partnerVideo) PlayBadge(72.dp, Modifier.align(Alignment.Center))
-                Text(ago(partnerTs), Modifier.align(Alignment.BottomStart).background(androidx.compose.ui.graphics.Color(0x99000000)).padding(8.dp),
+                Text(ago(partnerTs), Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp),
                     color = androidx.compose.ui.graphics.Color.White)
             }
+        }
+        SendStatus(store, Modifier.align(Alignment.TopCenter).padding(10.dp))
         }
         val incoming by Cloud.incoming.collectAsState()
         incoming?.let {
             ProgressLine("Recibiendo ${it.kind.label}…", it.done * 100 / maxOf(it.total, 1))
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { camera.launch(uri) }, Modifier.weight(1f)) { Text("📷 Foto") }
-            Button(onClick = { recorder.launch(videoUri) }, Modifier.weight(1f)) { Text("🎥 Video") }
-        }
-        OutlinedButton(
-            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-            Modifier.fillMaxWidth(),
-        ) { Text("🖼️ Enviar desde la galería") }
-        SendStatus(store)
         if (status.startsWith("Preparando")) ProgressLine(status, -1)
         else if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         val installStatus by Updater.installStatus.collectAsState()
@@ -173,7 +127,7 @@ fun ProgressLine(label: String, percent: Int) {
 }
 
 /** Guarda la foto en la galería del teléfono y la deja en el outbox para subirla. */
-private fun enqueuePhoto(ctx: Context, bytes: ByteArray) {
+fun enqueuePhoto(ctx: Context, bytes: ByteArray) {
     runCatching { LocalFiles.saveToGallery(ctx, bytes, "naranjita_enviada_${System.currentTimeMillis()}.jpg") }
     LocalFiles.saveSentThumb(ctx, bytes)
     val id = UUID.randomUUID().toString()
@@ -182,7 +136,7 @@ private fun enqueuePhoto(ctx: Context, bytes: ByteArray) {
 }
 
 /** La cámara del teléfono con límite de duración (algunas lo ignoran: igual se recorta al comprimir). */
-private class ShortVideo : ActivityResultContracts.CaptureVideo() {
+class ShortVideo : ActivityResultContracts.CaptureVideo() {
     override fun createIntent(context: Context, input: Uri): Intent =
         super.createIntent(context, input).putExtra(MediaStore.EXTRA_DURATION_LIMIT, Videos.MAX_SECONDS)
             .putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
@@ -192,7 +146,7 @@ private class ShortVideo : ActivityResultContracts.CaptureVideo() {
  * Copia el video al outbox (se comprime y sube en segundo plano). Si se grabó aquí y así está configurado,
  * guarda el original; si no, la galería recibe la copia comprimida. Devuelve true si habrá recorte.
  */
-private fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, fromCamera: Boolean): Boolean {
+fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, fromCamera: Boolean): Boolean {
     val id = UUID.randomUUID().toString()
     val ts = System.currentTimeMillis()
     val file = File(LocalFiles.outbox(ctx), "$id.video")
@@ -215,7 +169,7 @@ private fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, 
 
 /** Qué pasó con la última foto propia: subiendo, pendiente, fallida o enviada. */
 @Composable
-private fun SendStatus(store: Store) {
+private fun SendStatus(store: Store, modifier: Modifier) {
     val ctx = LocalContext.current
     val works by remember { WorkManager.getInstance(ctx).getWorkInfosByTagFlow(Scheduler.SEND_TAG) }
         .collectAsState(initial = emptyList())
@@ -233,24 +187,26 @@ private fun SendStatus(store: Store) {
         queued -> "Pendiente: se reintenta sola cuando haya conexión"
         else -> "No se pudo enviar"
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        thumb?.let {
-            Image(it.asImageBitmap(), "Tu última foto", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (text != null) Text(text, style = MaterialTheme.typography.bodySmall)
-            else active.forEach {
-                val percent = it.progress.getInt(SendWorker.PROGRESS_PERCENT, -1)
-                val label = when {
-                    percent < 0 -> "Preparando…"
-                    it.progress.getBoolean(SendWorker.PROGRESS_COMPRESSING, false) -> "Comprimiendo video…"
-                    else -> "Subiendo…"
-                }
-                ProgressLine(label, percent)
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(10.dp)) {
+            thumb?.let {
+                Image(it.asImageBitmap(), "Tu última foto", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (text != null) Text(text, style = MaterialTheme.typography.bodySmall)
+                else active.forEach {
+                    val percent = it.progress.getInt(SendWorker.PROGRESS_PERCENT, -1)
+                    val label = when {
+                        percent < 0 -> "Preparando…"
+                        it.progress.getBoolean(SendWorker.PROGRESS_COMPRESSING, false) -> "Comprimiendo video…"
+                        else -> "Subiendo…"
+                    }
+                    ProgressLine(label, percent)
+                }
+            }
+            if (pending.isNotEmpty() && !running) TextButton(onClick = {
+                pending.forEach { Scheduler.send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE) }
+            }) { Text("Reintentar") }
         }
-        if (pending.isNotEmpty() && !running) TextButton(onClick = {
-            pending.forEach { Scheduler.send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE) }
-        }) { Text("Reintentar") }
     }
 }
