@@ -1,5 +1,6 @@
 package com.miguel.parejawidget.data
 
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -9,6 +10,16 @@ import java.util.Locale
 /** `naranjita_enviada_<ts>.jpg` / `naranjita_recibida_<ts>.jpg`; MediaStore puede añadir " (1)". */
 fun tsFromName(name: String): Long? =
     Regex("""^naranjita_(?:enviada|recibida)_(\d+)""").find(name)?.groupValues?.get(1)?.toLongOrNull()
+
+/** Marca de una pareja para el nombre de lo que manda, sin revelar el id. */
+fun coupleTag(coupleId: String): String =
+    MessageDigest.getInstance("SHA-256").digest(coupleId.toByteArray()).take(4).joinToString("") { "%02x".format(it) }
+
+fun receivedName(ts: Long, tag: String, video: Boolean) = "naranjita_recibida_${ts}_$tag" + if (video) ".mp4" else ".jpg"
+
+/** Si lo recibido es de la pareja actual. Sin marca (antes de la 0.13.1) es de la que había al actualizar, [legacy]. */
+fun fromPartner(name: String, current: String?, legacy: String): Boolean =
+    current != null && (Regex("""^naranjita_recibida_\d+_([0-9a-f]{8})""").find(name)?.groupValues?.get(1) ?: legacy) == current
 
 /** Si [hour] cae en el horario; [to] queda fuera, puede cruzar la medianoche e iguales = todo el día. */
 fun inHours(hour: Int, from: Int, to: Int): Boolean = when {

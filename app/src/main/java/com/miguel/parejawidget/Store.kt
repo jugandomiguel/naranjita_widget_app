@@ -3,6 +3,7 @@ package com.miguel.parejawidget
 import android.content.Context
 import com.miguel.parejawidget.crypto.KeyWrap
 import com.miguel.parejawidget.crypto.PairingCode
+import com.miguel.parejawidget.data.coupleTag
 import java.util.Base64
 import java.util.UUID
 
@@ -36,7 +37,17 @@ class Store(ctx: Context) {
         saveWrapped(key).putString("couple", coupleId).remove("key").apply()
     }
 
-    fun unpair() = synchronized(Store) { p.edit().remove("couple").remove("key").remove("wkey").remove("done").apply() }
+    /** La foto de perfil propia se conserva y queda pendiente de subir a la pareja siguiente. */
+    fun unpair() = synchronized(Store) {
+        p.edit().remove("couple").remove("key").remove("wkey").remove("done").putBoolean("avatarUp", false).apply()
+    }
+
+    val partnerTag: String? get() = coupleId?.let(::coupleTag)
+    /** La pareja que había al empezar a marcar lo recibido; "" si no había ninguna. */
+    val legacyTag: String get() = p.getString("legacyTag", "")!!
+    fun rememberLegacyTag() {
+        if (!p.contains("legacyTag")) p.edit().putString("legacyTag", partnerTag.orEmpty()).apply()
+    }
 
     fun qrText(): String? = if (paired) PairingCode.encode(coupleId!!, key!!) else null
 

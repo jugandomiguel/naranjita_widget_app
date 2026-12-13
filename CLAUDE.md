@@ -106,9 +106,9 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   (`adb shell svc wifi disable`, usa datos móviles).
 - Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
 
-## Estado (2026-12-13)
+## Estado (2026-12-14)
 
-Publicada la **0.13.0** (`main` y release al día), con el editor de texto. No queda ninguna función grande
+Publicada la **0.13.1** (`main` y release al día). No queda ninguna función grande
 pendiente: ver «Pendiente».
 Recién publicada, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
 teléfono de su pareja no se sabe qué versión tiene.
@@ -151,9 +151,12 @@ se recogió solo en ~3 min y salió «Tu pareja te mandó un dibujo 🎨». En X
 listar los trabajos porque su congelador «Hiber» los retiene; aun así se ejecutan. Con el `SyncWorker` puede tardar
 15 min o más. Sin probar «Descargar ya».
 
-Fallos conocidos, sin arreglar:
-- Desvincular borra también la foto de perfil propia (`LocalFiles.clearAvatars`).
-- Las fotos recibidas no guardan de quién son: tras cambiar de pareja se muestran con la cara de la nueva.
+Fallos conocidos: arreglados y publicados en la **0.13.1** (2026-12-14).
+- Desvincular ya no borra la foto de perfil propia; se vuelve a subir a la pareja siguiente. Sin probar en un
+  dispositivo (habría que desvincular el emulador).
+- Lo recibido lleva la marca de la pareja en el nombre (`naranjita_recibida_<ts>_<marca>`); lo de una pareja
+  anterior sale con «?». Lo recibido antes cuenta como de la pareja que había al actualizar (`legacyTag`). La
+  galería se probó en el emulador cambiando `legacyTag`.
 
 Se descartaron los perfiles múltiples dentro de la app en favor de la variante `pruebas`.
 
@@ -177,12 +180,27 @@ Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 
 Lo demás:
 
-- [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina
+- [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina (recomendado como lo primero; falta que Miguel
+      diga dónde guardarlo: USB o nube)
+- [ ] A futuro (Miguel pidió dejarlo anotado, 2026-12-14): «Guardar copia del emparejamiento» en Ajustes, un
+      archivo en Documentos **protegido con contraseña**, y «Restaurar copia» en la pantalla de inicio. Ver
+      «Reinstalar».
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
 - [x] Instalar y emparejar en el teléfono de la pareja
 - [ ] Que la actualización no se quede atascada si se cancela el aviso de Play Protect (ver «Incidencias»)
 - [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
       (p. ej. Cloudflare Workers)
+
+## Reinstalar y volver a emparejar
+
+El emparejamiento es `coupleId` + clave AES (lo que lleva el QR). No sobrevive a desinstalar: `allowBackup="false"`
+y la clave del Keystore se borra. Mientras un teléfono lo conserve se recupera: Ajustes → «Mostrar QR» en ese, y
+«Unirme» en el reinstalado. Si lo pierden los dos, hay que crear otra pareja.
+
+Al reinstalar (deducido del código, sin probar):
+- Las fotos siguen en la galería del teléfono, pero la app no las ve; se pierden los ajustes y la foto de perfil.
+- El `deviceId` cambia: el perfil antiguo propio puede tomarse por el de la pareja hasta que ella cambie el suyo, y
+  lo enviado que la pareja aún no recogió se descargaría como ajeno (y se borraría de Firestore).
 
 ## Incidencias
 
@@ -220,4 +238,6 @@ no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
 - Para manejar el editor en el emulador: buscar los botones con `uiautomator dump` por `text`/`content-desc` (las
   etiquetas con emoji no salen; ir por coordenadas) y esperar ~2 s antes de capturar. El envío de un dibujo desde
   ahí queda en `Pictures/Naranjita Notas`, útil para comparar lo exportado con la pantalla.
+- Para tocar por texto en el emulador: `uiautomator dump` y buscar `text`/`content-desc`. No poner como texto de
+  prueba el nombre de un botón (se toca la caja de texto). «Enviar» no sale así: ir a (901, 223).
 - Mobbin no sirve las capturas a una lectura automática: pedirle a Miguel la captura.

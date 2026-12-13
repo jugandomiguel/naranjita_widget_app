@@ -11,6 +11,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
 import com.miguel.parejawidget.BuildConfig
+import com.miguel.parejawidget.Store
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -24,6 +25,8 @@ fun ago(ts: Long): String {
 
 data class GalleryPhoto(
     val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean, val drawing: Boolean = false,
+    /** Recibida de una pareja anterior: no se le pone la cara ni el nombre de la actual. */
+    val former: Boolean = false,
 )
 
 /** Qué se enseña de la pareja: en la pestaña Foto es todo y cada widget elige lo suyo. */
@@ -116,6 +119,8 @@ object LocalFiles {
         (media(ctx, false, "Pictures/$ALBUM/") + media(ctx, true, "Movies/$ALBUM/")).sortedByDescending { it.ts }
 
     private fun media(ctx: Context, video: Boolean, path: String): List<GalleryPhoto> = buildList {
+        val store = Store(ctx)
+        val current = store.partnerTag; val legacy = store.legacyTag
         ctx.contentResolver.query(
             collection(video),
             arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED),
@@ -123,12 +128,14 @@ object LocalFiles {
         )?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1).orEmpty()
+                val sent = name.startsWith("naranjita_enviada_")
                 add(
                     GalleryPhoto(
                         ContentUris.withAppendedId(collection(video), c.getLong(0)),
-                        sent = name.startsWith("naranjita_enviada_"),
+                        sent = sent,
                         ts = tsFromName(name) ?: (c.getLong(2) * 1000),
                         video = video,
+                        former = !sent && !fromPartner(name, current, legacy),
                     ),
                 )
             }
@@ -142,7 +149,7 @@ object LocalFiles {
     fun avatar(ctx: Context, mine: Boolean): Bitmap? =
         avatarFile(ctx, mine).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun avatarBytes(ctx: Context): ByteArray? = avatarFile(ctx, true).takeIf { it.exists() }?.readBytes()
-    fun clearAvatars(ctx: Context) { avatarFile(ctx, true).delete(); avatarFile(ctx, false).delete() }
+    fun clearPartnerAvatar(ctx: Context) { avatarFile(ctx, false).delete() }
 
     /** Un JPEG se envía tal cual; lo demás (PNG, HEIC…) se convierte, ya girado. */
     fun readAsJpeg(ctx: Context, uri: Uri): ByteArray {

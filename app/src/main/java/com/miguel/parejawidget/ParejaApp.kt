@@ -12,6 +12,7 @@ class ParejaApp : Application() {
         // Caché local pequeña: guarda las notas offline pero no acumula los trozos de fotos.
         FirebaseFirestore.getInstance().firestoreSettings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(PersistentCacheSettings.newBuilder().setSizeBytes(20L * 1024 * 1024).build()).build()
+        Store(this).rememberLegacyTag()
         Notifier.ensureChannels(this)
         Scheduler.start(this)
     }

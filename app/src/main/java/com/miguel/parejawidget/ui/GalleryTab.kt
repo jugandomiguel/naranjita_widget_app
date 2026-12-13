@@ -61,6 +61,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> 
     fun open(p: GalleryPhoto) { if (p.video) openMedia(ctx, p) else selected = p }
     val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
     val partner = remember(avatarVersion) { LocalFiles.avatar(ctx, false) }
+    fun face(p: GalleryPhoto) = when { p.sent -> me; p.former -> null; else -> partner }
     // Al volver del visor (donde se puede borrar) se vuelve a leer.
     LifecycleResumeEffect(Unit) {
         val job = scope.launch { load() }
@@ -99,7 +100,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> 
                         Text("$label · ${group.size}", style = MaterialTheme.typography.titleSmall)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             rowItems(group, key = { it.uri.toString() }) { p ->
-                                Box(Modifier.size(96.dp)) { MediaCell(p, if (p.sent) me else partner) { open(p) } }
+                                Box(Modifier.size(96.dp)) { MediaCell(p, face(p)) { open(p) } }
                             }
                         }
                     }
@@ -111,7 +112,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> 
                 Text(day, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
             }
             items(group, key = { it.uri.toString() }) { p ->
-                MediaCell(p, if (p.sent) me else partner) { open(p) }
+                MediaCell(p, face(p)) { open(p) }
             }
         }
     }
@@ -122,7 +123,8 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> 
             title = {
                 Text(
                     if (p.sent) "Tu $what"
-                    else "${if (p.drawing) "Dibujo" else "Foto"} de ${Store(ctx).partnerName.ifBlank { "tu pareja" }}",
+                    else "${if (p.drawing) "Dibujo" else "Foto"} de " +
+                        if (p.former) "una pareja anterior" else Store(ctx).partnerName.ifBlank { "tu pareja" },
                 )
             },
             confirmButton = { TextButton(onClick = { selected = null; onDraw(p) }) { Text("Dibujar encima") } },
@@ -141,7 +143,8 @@ fun MediaCell(p: GalleryPhoto, avatar: Bitmap?, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable(onClick = onClick)) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
-        val name = if (p.sent) "Yo" else remember { Store(ctx).partnerName.ifBlank { "Pareja" } }
+        val partnerName = remember { Store(ctx).partnerName.ifBlank { "Pareja" } }
+        val name = when { p.sent -> "Yo"; p.former -> "?"; else -> partnerName }
         Avatar(avatar, name, 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
 }

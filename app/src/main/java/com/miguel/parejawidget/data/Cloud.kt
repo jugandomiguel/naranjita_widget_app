@@ -174,7 +174,7 @@ object Cloud {
         }.onFailure { if (it is java.io.IOException) return false }.isSuccess
         if (!intact) { s.markProcessed(d.id); dir.deleteRecursively(); return false } // alterada: no se reintenta en bucle
         // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
-        val name = "naranjita_recibida_$ts" + if (video) ".mp4" else ".jpg"
+        val name = receivedName(ts, s.partnerTag ?: return false, video)
         val saved = runCatching {
             if (kind == Kind.DRAWING) LocalFiles.saveDrawing(ctx, full, name) else LocalFiles.saveToGallery(ctx, full, name, video)
         }
