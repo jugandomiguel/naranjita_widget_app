@@ -40,6 +40,8 @@ object Updater {
 
     /** Devuelve la versión remota si es más nueva que la instalada; null si no hay nada nuevo. */
     suspend fun checkForUpdate(installedCode: Int): RemoteVersion? = withContext(Dispatchers.IO) {
+        // El APK publicado es el de la app normal: la de pruebas no debe instalarlo.
+        if (BuildConfig.TEST_APP) return@withContext null
         val release = JSONObject(get("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest").inputStream.bufferedReader().readText())
         val assets = release.getJSONArray("assets")
         fun assetUrl(name: String): String? =

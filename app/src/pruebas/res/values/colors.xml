@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Icono azul para distinguir la app de pruebas de la real. -->
+    <color name="ic_background">#1E88E5</color>
+</resources>

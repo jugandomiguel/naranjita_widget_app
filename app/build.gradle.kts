@@ -24,6 +24,8 @@ android {
         versionName = "0.6.0"
         // Repo de GitHub donde se publican los releases (owner/repo). Se rellena al crearlo.
         buildConfigField("String", "UPDATE_REPO", "\"jugandomiguel/naranjita_widget_app\"")
+        buildConfigField("boolean", "TEST_APP", "false")
+        manifestPlaceholders["appName"] = "Pareja Widget"
     }
 
     signingConfigs {
@@ -42,6 +44,15 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+        // Segunda app en el mismo teléfono, para probar contra el emulador sin tocar la vinculación real.
+        create("pruebas") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".pruebas"
+            versionNameSuffix = "-pruebas"
+            matchingFallbacks += "debug"
+            buildConfigField("boolean", "TEST_APP", "true")
+            manifestPlaceholders["appName"] = "Naranjita Pruebas"
         }
     }
     buildFeatures { compose = true; buildConfig = true }

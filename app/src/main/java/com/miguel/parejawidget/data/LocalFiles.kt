@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.exifinterface.media.ExifInterface
+import com.miguel.parejawidget.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -23,6 +24,9 @@ fun ago(ts: Long): String {
 data class GalleryPhoto(val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean)
 
 object LocalFiles {
+    /** La app de pruebas guarda en álbumes aparte para no mezclarse con las fotos reales. */
+    private val ALBUM = if (BuildConfig.TEST_APP) "Naranjita Pruebas" else "Naranjita"
+
     private fun dir(ctx: Context) = File(ctx.filesDir, "partner").apply { mkdirs() }
 
     fun savePartnerThumb(ctx: Context, jpeg: ByteArray, ts: Long, video: Boolean) {
@@ -56,7 +60,7 @@ object LocalFiles {
     fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false) { it.write(bytes) }
 
     /** Los dibujos van en su propio álbum: la Galería de la app muestra solo fotos y videos. */
-    private const val DRAWINGS = "Pictures/Naranjita Notas"
+    private val DRAWINGS = "Pictures/$ALBUM Notas"
     fun saveDrawing(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false, DRAWINGS) { it.write(bytes) }
     fun saveDrawing(ctx: Context, file: File, name: String) =
         insert(ctx, name, false, DRAWINGS) { out -> file.inputStream().use { it.copyTo(out) } }
@@ -70,7 +74,7 @@ object LocalFiles {
 
     private fun insert(
         ctx: Context, name: String, video: Boolean,
-        folder: String = if (video) "Movies/Naranjita" else "Pictures/Naranjita", write: (OutputStream) -> Unit,
+        folder: String = if (video) "Movies/$ALBUM" else "Pictures/$ALBUM", write: (OutputStream) -> Unit,
     ) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -90,7 +94,7 @@ object LocalFiles {
 
     /** Fotos y videos de Naranjita, de lo más nuevo a lo más viejo. Sin permisos solo se ve lo creado por la app. */
     fun gallery(ctx: Context): List<GalleryPhoto> =
-        (media(ctx, false, "Pictures/Naranjita/") + media(ctx, true, "Movies/Naranjita/")).sortedByDescending { it.ts }
+        (media(ctx, false, "Pictures/$ALBUM/") + media(ctx, true, "Movies/$ALBUM/")).sortedByDescending { it.ts }
 
     private fun media(ctx: Context, video: Boolean, path: String): List<GalleryPhoto> = buildList {
         ctx.contentResolver.query(

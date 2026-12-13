@@ -39,9 +39,15 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Publicar: subir `versionCode` y `versionName` en `app/build.gradle.kts`, commit, push y `./release.sh "notas"`.
   El release etiqueta `main` del remoto, así que hay que hacer push antes.
 - Firma en `~/.config/parejawidget/` (fuera del repo). Sin ella las actualizaciones no se instalan encima.
-- Pruebas: teléfono real (APK release) + emulador AVD `pareja_test` (Android 35, build debug), emparejados entre sí.
+- Pruebas: «Naranjita Pruebas» en el teléfono de Miguel + emulador AVD `pareja_test` (Android 35, build debug),
+  emparejados entre sí. La app real (release) está emparejada con su pareja: no usarla para probar ni desvincularla.
   `~/Android/Sdk/emulator/emulator -avd pareja_test -no-snapshot -no-audio -gpu swiftshader_indirect`
   No desinstalar la app en ninguno: se pierde el emparejamiento.
+- App de pruebas: tipo de compilación `pruebas` (`./gradlew assemblePruebas`), paquete
+  `com.miguel.parejawidget.pruebas`, «Naranjita Pruebas», icono azul, álbumes `Naranjita Pruebas`, sin
+  auto-update. Convive con la app real en el teléfono de Miguel y se empareja con el emulador, porque la real
+  ya está emparejada con su pareja. Necesita ese paquete registrado en Firebase (`app/google-services.json`).
+  No se publica en releases.
 - El emulador no puede actualizarse desde la app (firma distinta): instalar con `adb -s emulator-5554 install -r`.
 - La cámara del emulador da imágenes de prueba. Para mandar otra imagen: con `adb shell run-as`, copiar un JPG a
   `files/outbox/<uuid>.jpg`, abrir la app y pulsar «Reintentar».
@@ -73,15 +79,15 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Wi‑Fi y datos (0.6.0): por teléfono, para fotos/dibujos y videos, al subir y al bajar. Subida: restricción
   `UNMETERED` en el worker. Bajada: `processPhotos` no pide los trozos y deja la ficha sin procesar; la miniatura
   llega siempre. «Enviar ya» / «Descargar ya» fuerzan con la red que haya.
-- Al probar la recepción cambiando `device`, el emulador ve como ajeno lo que envió y tu teléfono aún no recogió:
-  si lo descarga, lo borra de Firestore. Poner antes las bajadas en «Solo Wi‑Fi» y apagar el Wi‑Fi
+- Al probar la recepción cambiando `device`, el emulador ve como ajeno lo que envió y el otro teléfono aún no
+  recogió: si lo descarga, lo borra de Firestore. Poner antes las bajadas en «Solo Wi‑Fi» y apagar el Wi‑Fi
   (`adb shell svc wifi disable`, usa datos móviles).
 - Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.5.2**. La **0.6.0** está en `main`, sin release: modo oscuro, recuerdos en la Galería,
-Wi‑Fi y datos, aviso al recibir, horario del recordatorio y nombre de la pareja. Falta que Miguel pida publicarla.
+Publicada la **0.6.0**: modo oscuro, recuerdos en la Galería,
+Wi‑Fi y datos, aviso al recibir, horario del recordatorio y nombre de la pareja. Falta que Miguel la confirme.
 Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye ajustes para después).
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
@@ -95,8 +101,20 @@ Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781
 
 ## Siguiente
 
-Publicar la 0.6.0 cuando Miguel lo pida. Probado en el emulador salvo el **aviso al recibir** (no llegó nada
-pendiente que lo disparara) y la descarga con «Descargar ya»: confirmarlos en el teléfono.
+La variante `pruebas` está en `main`; no requiere release.
+
+**Prueba a medias (2026-12-13, 20:35):** «Naranjita Pruebas» ya está instalada en el teléfono y emparejada con el
+emulador. La primera foto llegó al instante con la app abierta. La segunda se envió con la app en segundo plano
+para comprobar el **aviso al recibir**: falta ver si salió (`run-as com.miguel.parejawidget.pruebas cat
+files/partner/latest.ts` distinto de `1797190443929` = ya la recogió).
+
+Sin probar de la 0.6.0: «Descargar ya» y, hasta cerrar lo anterior, el aviso al recibir.
+
+Fallos conocidos, sin arreglar:
+- Desvincular borra también la foto de perfil propia (`LocalFiles.clearAvatars`).
+- Las fotos recibidas no guardan de quién son: tras cambiar de pareja se muestran con la cara de la nueva.
+
+Se descartaron los perfiles múltiples dentro de la app en favor de la variante `pruebas`.
 
 Por confirmar en el teléfono real:
 - Girar un texto y un emoji, y que el dibujo llegue igual. Si el imán a 0/90/180/270° (5°) estorba, ajustarlo
@@ -124,7 +142,9 @@ la barra de la foto de perfil.
   el APK del release a mano se resuelve, sin desinstalar.
 - El emulador tiene de foto de perfil un círculo naranja sobre verde de prueba y archivos de prueba en su galería.
 - El emulador puede estar ya abierto (`adb devices`); los widgets están en la segunda página del inicio.
-- Lo que se envía desde el emulador le llega al teléfono real de Miguel.
+- Lo que se envía desde el emulador le llega a «Naranjita Pruebas», no a la app real.
+- Con la app en segundo plano Android la deja en caché y la escucha en vivo se para: lo nuevo (y su aviso) llega
+  con el `SyncWorker`, cada ~15 min o más.
 - Para probar la barra de actualización: instalar en el emulador un debug con `versionCode` menor
   (`adb install -r -d`); la instalación falla al final por la firma distinta, es lo esperado.
 - Para ver las barras de envío/recepción: `adb -s emulator-5554 emu network speed umts` (restaurar con `full`).
