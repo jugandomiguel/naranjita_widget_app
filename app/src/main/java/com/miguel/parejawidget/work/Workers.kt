@@ -1,6 +1,7 @@
 package com.miguel.parejawidget.work
 
 import android.content.Context
+import android.util.Log
 import androidx.glance.appwidget.updateAll
 import androidx.work.*
 import com.miguel.parejawidget.BuildConfig
@@ -11,6 +12,7 @@ import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.widget.NotesWidget
 import com.miguel.parejawidget.widget.PhotoWidget
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -47,8 +49,14 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         if (!file.exists()) return Result.success()
         return try {
             Cloud.sendPhoto(applicationContext, file, id)
+            Store(applicationContext).lastDeliveredTs = System.currentTimeMillis()
             file.delete(); Result.success()
-        } catch (e: Exception) { if (runAttemptCount < 8) Result.retry() else Result.failure() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Naranjita", "Falló el envío de la foto (intento ${runAttemptCount + 1})", e)
+            if (runAttemptCount < 8) Result.retry() else Result.failure()
+        }
     }
 }
 
@@ -79,9 +87,11 @@ object Scheduler {
     fun syncNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).build())
 
-    fun send(ctx: Context, photoId: String, path: String) = WorkManager.getInstance(ctx).enqueueUniqueWork(
-        "send-$photoId", ExistingWorkPolicy.KEEP,
-        OneTimeWorkRequestBuilder<SendWorker>().setConstraints(online)
+    const val SEND_TAG = "send"
+
+    fun send(ctx: Context, photoId: String, path: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) = WorkManager.getInstance(ctx).enqueueUniqueWork(
+        "send-$photoId", policy,
+        OneTimeWorkRequestBuilder<SendWorker>().setConstraints(online).addTag(SEND_TAG)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .setInputData(workDataOf("id" to photoId, "path" to path)).build())
 }

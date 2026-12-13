@@ -34,6 +34,14 @@ object LocalFiles {
         File(dir(ctx), "latest.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun partnerTs(ctx: Context): Long = File(dir(ctx), "latest.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
 
+    /** Fotos hechas que aún no terminan de subirse. */
+    fun outbox(ctx: Context) = File(ctx.filesDir, "outbox").apply { mkdirs() }
+
+    private fun sentFile(ctx: Context) = File(ctx.filesDir, "sent.jpg")
+    fun saveSentThumb(ctx: Context, photo: ByteArray) = sentFile(ctx).writeBytes(makeThumb(photo))
+    fun sentThumb(ctx: Context): Bitmap? =
+        sentFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+
     /** Guarda el original en Imágenes/Naranjita (sin permisos: Android 10+). */
     fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) {
         val values = ContentValues().apply {

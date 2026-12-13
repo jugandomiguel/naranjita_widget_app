@@ -21,6 +21,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.work.ExistingWorkPolicy
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.Store
@@ -66,12 +69,12 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
                 val bytes = shot.readBytes()
                 val id = UUID.randomUUID().toString()
                 LocalFiles.saveToGallery(ctx, bytes, "naranjita_${System.currentTimeMillis()}.jpg")
-                val out = File(File(ctx.filesDir, "outbox").apply { mkdirs() }, "$id.jpg")
+                LocalFiles.saveSentThumb(ctx, bytes)
+                val out = File(LocalFiles.outbox(ctx), "$id.jpg")
                 shot.copyTo(out, overwrite = true); shot.delete()
                 Scheduler.send(ctx, id, out.path)
             }
             store.lastSentTs = System.currentTimeMillis()
-            status = "Enviando… (se sube en segundo plano)"
         }
     }
     LaunchedEffect(Unit) { if (shootOnStart) camera.launch(uri) }
@@ -105,6 +108,7 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
             }
         }
         Button(onClick = { camera.launch(uri) }, Modifier.fillMaxWidth()) { Text("📷 Tomar y enviar foto") }
+        SendStatus(store)
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         update?.let { v ->
             val canInstall = ctx.packageManager.canRequestPackageInstalls()
@@ -119,6 +123,34 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
                 }
             }
         }
+    }
+}
+
+/** Qué pasó con la última foto propia: subiendo, pendiente, fallida o enviada. */
+@Composable
+private fun SendStatus(store: Store) {
+    val ctx = LocalContext.current
+    val works by remember { WorkManager.getInstance(ctx).getWorkInfosByTagFlow(Scheduler.SEND_TAG) }
+        .collectAsState(initial = emptyList())
+    val pending = remember(works) { LocalFiles.outbox(ctx).listFiles().orEmpty() }
+    val thumb = remember(works) { LocalFiles.sentThumb(ctx) }
+    val running = works.any { it.state == WorkInfo.State.RUNNING }
+    val queued = works.any { it.state == WorkInfo.State.ENQUEUED }
+    val text = when {
+        pending.isEmpty() && store.lastDeliveredTs > 0 -> "Enviada ✓ ${ago(store.lastDeliveredTs)}"
+        pending.isEmpty() -> return
+        running -> "Subiendo…"
+        queued -> "Pendiente: se reintenta sola cuando haya conexión"
+        else -> "No se pudo enviar"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        thumb?.let {
+            Image(it.asImageBitmap(), "Tu última foto", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
+        }
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        if (pending.isNotEmpty() && !running) TextButton(onClick = {
+            pending.forEach { Scheduler.send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE) }
+        }) { Text("Reintentar") }
     }
 }
 

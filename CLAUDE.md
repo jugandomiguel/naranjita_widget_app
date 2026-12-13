@@ -12,10 +12,12 @@ App Android de Miguel y su pareja: foto de la otra persona en un widget + notas 
 - Fotos originales: se parten en trozos de 900 KiB, cada uno cifrado con AES-GCM, en Firestore (`couples/{id}/photos/{photoId}/chunks`). El receptor los borra tras bajarlos. Sin Firebase Storage (exige plan Blaze).
 - **Sin push FCM**: enviarlo entre móviles necesita Cloud Functions (Blaze). El widget se refresca por WorkManager cada ~15 min y al instante con la app abierta (listener Firestore).
 - Seguridad: `firestore.rules` (pegar en consola Firebase). El acceso depende del `coupleId` secreto del QR + cifrado E2E.
-- La clave AES se guarda en SharedPreferences (sandbox de la app, allowBackup=false); pendiente envolverla con Android Keystore.
+- La clave AES se guarda en SharedPreferences envuelta con una clave de Android Keystore (`crypto/KeyWrap.kt`); `Store.key` migra la antigua sin envolver.
 
 ## Estado
 - [x] Esqueleto, firma, auto-update, release.sh
 - [x] Emparejamiento QR, cifrado (tests JVM), envío/recepción de fotos, notas, 2 widgets Glance, recordatorios
-- [ ] Probado en teléfono real (nada se ha probado aún fuera de compilación + tests de cifrado)
-- [ ] Reglas Firestore publicadas, repo de releases accesible sin token, primer release
+- [x] Probado en teléfono real + emulador (emparejamiento QR, notas y fotos sincronizan; 2026-12-12)
+- [x] Repo de releases público y release v0.1.0
+- [x] Estado de envío de fotos (pendiente, enviada, reintentar)
+- [ ] Reglas Firestore publicadas en la consola (sin confirmar)
