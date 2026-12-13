@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -110,15 +111,28 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
         Button(onClick = { camera.launch(uri) }, Modifier.fillMaxWidth()) { Text("📷 Tomar y enviar foto") }
         SendStatus(store)
         if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        val installStatus by Updater.installStatus.collectAsState()
+        if (installStatus.isNotEmpty()) Text(installStatus, style = MaterialTheme.typography.bodySmall)
         update?.let { v ->
-            val canInstall = ctx.packageManager.canRequestPackageInstalls()
+            // Se vuelve a leer al regresar de Ajustes; si no, el botón se queda en "Permitir".
+            var canInstall by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
+            LifecycleResumeEffect(Unit) {
+                canInstall = ctx.packageManager.canRequestPackageInstalls()
+                onPauseOrDispose { }
+            }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Nueva versión ${v.versionName}", style = MaterialTheme.typography.titleSmall)
                     if (v.notes.isNotBlank()) Text(v.notes, style = MaterialTheme.typography.bodySmall)
                     Button(onClick = {
                         if (!canInstall) (ctx as? MainActivity)?.openInstallPermission()
-                        else scope.launch { status = "Descargando actualización…"; runCatching { Updater.downloadAndInstall(ctx, v) }.onFailure { status = "Error: ${it.message}" } }
+                        else scope.launch {
+                            Updater.installStatus.value = ""
+                            status = "Descargando actualización…"
+                            runCatching { Updater.downloadAndInstall(ctx, v) }
+                                .onSuccess { status = "" }
+                                .onFailure { status = "Error: ${it.message}" }
+                        }
                     }) { Text(if (canInstall) "Actualizar" else "Permitir instalar y actualizar") }
                 }
             }

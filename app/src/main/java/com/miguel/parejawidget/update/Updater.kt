@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import com.miguel.parejawidget.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -24,6 +25,9 @@ data class RemoteVersion(
 )
 
 object Updater {
+    /** Lo que pasa después de entregar el APK al instalador; lo actualiza [InstallResultReceiver]. */
+    val installStatus = MutableStateFlow("")
+
     private fun get(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 30_000

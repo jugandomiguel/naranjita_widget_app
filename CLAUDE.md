@@ -20,4 +20,4 @@ App Android de Miguel y su pareja: foto de la otra persona en un widget + notas 
 - [x] Probado en teléfono real + emulador (emparejamiento QR, notas y fotos sincronizan; 2026-12-12)
 - [x] Repo de releases público y release v0.1.0
 - [x] Estado de envío de fotos (pendiente, enviada, reintentar)
-- [ ] Reglas Firestore publicadas en la consola (sin confirmar)
+- [x] Reglas Firestore publicadas en la consola
