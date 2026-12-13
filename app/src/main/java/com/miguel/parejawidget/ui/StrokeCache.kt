@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.RectF
 import com.miguel.parejawidget.data.*
+import kotlin.math.roundToInt
 
 /**
  * Los trazos terminados, ya pintados a la resolución de la pantalla, para no repetirlos en cada fotograma
@@ -21,8 +22,9 @@ class StrokeCache {
      * la imagen que ya había, y se repinta nítida al soltar.
      */
     fun draw(canvas: Canvas, next: List<Line>, viewport: Viewport, side: Int, moving: Boolean) {
-        val old = bitmap?.takeIf { it.width == side }
-        val image = old ?: Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888).also { bitmap = it }
+        val tall = (side * viewport.height / viewport.width).roundToInt().coerceAtLeast(1)
+        val old = bitmap?.takeIf { it.width == side && it.height == tall }
+        val image = old ?: Bitmap.createBitmap(side, tall, Bitmap.Config.ARGB_8888).also { bitmap = it }
         val stale = old == null || (!moving && view != viewport)
         if (stale || next !== lines) {
             // Si solo hay un trazo más, se añade encima; si no (deshacer, zoom), se pinta todo de nuevo.
@@ -38,7 +40,7 @@ class StrokeCache {
             (if (appended) listOf(next.last()) else next).forEach { target.drawStroke(it) }
             lines = next
         }
-        val shown = CANVAS_SIZE / view.zoom
-        canvas.drawBitmap(image, null, RectF(view.x, view.y, view.x + shown, view.y + shown), Paint(Paint.FILTER_BITMAP_FLAG))
+        val shown = RectF(view.x, view.y, view.x + view.width / view.zoom, view.y + view.height / view.zoom)
+        canvas.drawBitmap(image, null, shown, Paint(Paint.FILTER_BITMAP_FLAG))
     }
 }

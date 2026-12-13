@@ -1,6 +1,8 @@
 package com.miguel.parejawidget.widget
 
 import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -13,6 +15,7 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
@@ -32,6 +35,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.data.LocalFiles
+import com.miguel.parejawidget.data.Show
 import com.miguel.parejawidget.data.ago
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -42,71 +46,84 @@ import kotlinx.coroutines.flow.update
  */
 private val version = MutableStateFlow(0)
 
-suspend fun refreshPhotoWidget(context: Context) {
+/** Cualquier widget puede enseñar fotos o dibujos, así que se refrescan todos a la vez. */
+suspend fun refreshWidgets(context: Context) {
     version.update { it + 1 }
     PhotoWidget().updateAll(context)
-}
-
-suspend fun refreshDrawingWidget(context: Context) {
-    version.update { it + 1 }
     NotesWidget().updateAll(context)
 }
 
-class PhotoWidget : GlanceAppWidget() {
+/** Qué eligió cada widget puesto; sin elegir, lo que mostraba antes de poder elegir. */
+object WidgetChoice {
+    private fun prefs(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
+
+    fun get(context: Context, appWidgetId: Int, fallback: Show): Show =
+        prefs(context).getString("$appWidgetId", null)?.let { name -> Show.entries.firstOrNull { it.name == name } } ?: fallback
+
+    fun set(context: Context, appWidgetId: Int, show: Show) =
+        prefs(context).edit().putString("$appWidgetId", show.name).apply()
+}
+
+/** Un widget de lo último de la pareja. [fallback] es lo que muestra si no se ha configurado. */
+abstract class LatestWidget(private val fallback: Show) : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            val v by version.collectAsState()
-            val bmp = remember(v) { LocalFiles.partnerThumb(context) }
-            val ts = remember(v) { LocalFiles.partnerTs(context) }
-            val video = remember(v) { LocalFiles.partnerIsVideo(context) }
-            Box(
-                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFE91E63)))
-                    .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),
-                contentAlignment = Alignment.BottomStart,
-            ) {
-                if (bmp != null) {
-                    Image(ImageProvider(bmp), null, GlanceModifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    if (video) Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        val appWidgetId = GlanceAppWidgetManager(context).getAppWidgetId(id)
+        provideContent { Content(context, appWidgetId) }
+    }
+
+    @Composable
+    private fun Content(context: Context, appWidgetId: Int) {
+        val v by version.collectAsState()
+        val show = remember(v) { WidgetChoice.get(context, appWidgetId, fallback) }
+        val last = remember(v) { LocalFiles.latest(context, show) }
+        val drawing = last?.drawing ?: (show == Show.DRAWINGS)
+        val background = if (drawing) DayNight(day = Color(0xFFFFFDE7), night = Color(0xFF2B283C))
+            else ColorProvider(Color(0xFFE91E63))
+        Box(
+            GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(background)
+                .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+            contentAlignment = if (drawing) Alignment.Center else Alignment.BottomStart,
+        ) {
+            when {
+                last == null -> Text(
+                    when (show) {
+                        Show.ALL -> "Aún no hay nada 💌"
+                        Show.PHOTOS -> "Aún no hay fotos 💌"
+                        Show.DRAWINGS -> "Sin dibujos todavía 🎨"
+                    },
+                    GlanceModifier.padding(12.dp),
+                    style = TextStyle(
+                        color = if (drawing) DayNight(day = Color.DarkGray, night = Color(0xFFF4EFE9)) else ColorProvider(Color.White),
+                        fontSize = 14.sp,
+                    ),
+                )
+                drawing -> Image(ImageProvider(last.image), "Dibujo de tu pareja", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else -> {
+                    Image(ImageProvider(last.image), "Foto de tu pareja", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (last.video) Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
                             "▶", GlanceModifier.cornerRadius(24.dp).background(ColorProvider(Color(0x99000000))).padding(horizontal = 14.dp, vertical = 6.dp),
                             style = TextStyle(color = ColorProvider(Color.White), fontSize = 24.sp),
                         )
                     }
                     Text(
-                        ago(ts), GlanceModifier.fillMaxWidth().background(ColorProvider(Color(0x99000000))).padding(6.dp),
+                        ago(last.ts), GlanceModifier.fillMaxWidth().background(ColorProvider(Color(0x99000000))).padding(6.dp),
                         style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     )
-                } else {
-                    Text("Aún no hay fotos 💌", GlanceModifier.fillMaxSize().padding(12.dp),
-                        style = TextStyle(color = ColorProvider(Color.White), fontSize = 14.sp))
                 }
             }
         }
     }
 }
 
+class PhotoWidget : LatestWidget(Show.PHOTOS)
+
 class PhotoWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PhotoWidget()
 }
 
-/** El último dibujo recibido. Conserva el nombre de la clase para no quitar los widgets ya puestos. */
-class NotesWidget : GlanceAppWidget() {
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent {
-            val v by version.collectAsState()
-            val bmp = remember(v) { LocalFiles.drawingThumb(context) }
-            Box(
-                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(DayNight(day = Color(0xFFFFFDE7), night = Color(0xFF2B283C)))
-                    .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (bmp != null) Image(ImageProvider(bmp), "Dibujo de tu pareja", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                else Text("Sin dibujos todavía 🎨", GlanceModifier.padding(12.dp),
-                    style = TextStyle(color = DayNight(day = Color.DarkGray, night = Color(0xFFF4EFE9)), fontSize = 14.sp))
-            }
-        }
-    }
-}
+/** El de dibujos. Conserva el nombre de la clase para no quitar los widgets ya puestos. */
+class NotesWidget : LatestWidget(Show.DRAWINGS)
 
 class NotesWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = NotesWidget()

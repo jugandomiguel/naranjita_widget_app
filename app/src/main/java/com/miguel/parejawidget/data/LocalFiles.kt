@@ -14,6 +14,7 @@ import com.miguel.parejawidget.BuildConfig
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 import java.io.OutputStream
 
 fun ago(ts: Long): String {
@@ -21,7 +22,15 @@ fun ago(ts: Long): String {
     return when { m < 1 -> "ahora"; m < 60 -> "hace $m min"; m < 1440 -> "hace ${m / 60} h"; else -> "hace ${m / 1440} d" }
 }
 
-data class GalleryPhoto(val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean)
+data class GalleryPhoto(
+    val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean, val drawing: Boolean = false,
+)
+
+/** Qué se enseña de la pareja: en la pestaña Foto es todo y cada widget elige lo suyo. */
+enum class Show(val label: String) { ALL("Todo"), PHOTOS("Solo fotos"), DRAWINGS("Solo dibujos") }
+
+/** Lo último que llegó de la pareja. */
+data class Latest(val image: Bitmap, val ts: Long, val video: Boolean, val drawing: Boolean)
 
 object LocalFiles {
     /** La app de pruebas guarda en álbumes aparte para no mezclarse con las fotos reales. */
@@ -39,7 +48,7 @@ object LocalFiles {
         File(dir(ctx), "latest.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun partnerTs(ctx: Context): Long = File(dir(ctx), "latest.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
 
-    // El último dibujo recibido, para el widget.
+    // El último dibujo recibido.
     fun saveDrawingThumb(ctx: Context, jpeg: ByteArray, ts: Long) {
         File(dir(ctx), "drawing.jpg").writeBytes(jpeg)
         File(dir(ctx), "drawing.ts").writeText(ts.toString())
@@ -47,6 +56,15 @@ object LocalFiles {
     fun drawingThumb(ctx: Context): Bitmap? =
         File(dir(ctx), "drawing.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun drawingTs(ctx: Context): Long = File(dir(ctx), "drawing.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
+
+    /** Lo más nuevo recibido de entre lo que pida [show]. */
+    fun latest(ctx: Context, show: Show): Latest? {
+        val photo = if (show == Show.DRAWINGS) null
+            else partnerThumb(ctx)?.let { Latest(it, partnerTs(ctx), partnerIsVideo(ctx), drawing = false) }
+        val drawing = if (show == Show.PHOTOS) null
+            else drawingThumb(ctx)?.let { Latest(it, drawingTs(ctx), video = false, drawing = true) }
+        return listOfNotNull(photo, drawing).maxByOrNull { it.ts }
+    }
 
     /** Fotos hechas que aún no terminan de subirse. */
     fun outbox(ctx: Context) = File(ctx.filesDir, "outbox").apply { mkdirs() }
@@ -59,12 +77,13 @@ object LocalFiles {
     /** Guarda en Imágenes/Naranjita o Películas/Naranjita (sin permisos: Android 10+). */
     fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false) { it.write(bytes) }
 
-    /** Los dibujos van en su propio álbum: la Galería de la app muestra solo fotos y videos. */
+    /** Los dibujos (lo que nace de un lienzo en blanco) van en su propio álbum. */
     private val DRAWINGS = "Pictures/$ALBUM Notas"
     fun saveDrawing(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false, DRAWINGS) { it.write(bytes) }
     fun saveDrawing(ctx: Context, file: File, name: String) =
         insert(ctx, name, false, DRAWINGS) { out -> file.inputStream().use { it.copyTo(out) } }
-    fun drawings(ctx: Context): List<GalleryPhoto> = media(ctx, false, "$DRAWINGS/").sortedByDescending { it.ts }
+    fun drawings(ctx: Context): List<GalleryPhoto> =
+        media(ctx, false, "$DRAWINGS/").map { it.copy(drawing = true) }.sortedByDescending { it.ts }
 
     fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) =
         insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } }
@@ -142,13 +161,18 @@ object LocalFiles {
     }
 
     fun decodeScaled(ctx: Context, uri: Uri, max: Int): Bitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { decoder, info, _ ->
+        decode(ImageDecoder.createSource(ctx.contentResolver, uri), max)
+
+    fun decodeScaled(bytes: ByteArray, max: Int): Bitmap = decode(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), max)
+
+    private fun decode(source: ImageDecoder.Source, max: Int): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)
             if (long > max) decoder.setTargetSize(info.size.width * max / long, info.size.height * max / long)
         }
 
-    private fun jpeg(bmp: Bitmap, quality: Int): ByteArray =
+    fun jpeg(bmp: Bitmap, quality: Int): ByteArray =
         ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
 
     /** Miniatura JPEG de máx. 720 px, ya girada según EXIF (para widget y vista previa). */

@@ -18,7 +18,10 @@ class Sender(val photo: () -> Unit, val video: () -> Unit, val gallery: () -> Un
 
 /** Cámara, grabadora y selector. Viven fuera de las pestañas porque el menú los abre desde cualquiera. */
 @Composable
-fun rememberSender(store: Store, onStatus: (String) -> Unit): Sender {
+fun rememberSender(
+    store: Store, onStatus: (String) -> Unit,
+    onImage: (bytes: ByteArray, fromCamera: Boolean) -> Unit, // las imágenes pasan por el editor antes de enviarse
+): Sender {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val shot = remember { File(ctx.cacheDir, "shots").apply { mkdirs() }.let { File(it, "shot.jpg") } }
@@ -44,8 +47,8 @@ fun rememberSender(store: Store, onStatus: (String) -> Unit): Sender {
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (!ok) return@rememberLauncherForActivityResult
         scope.launch {
-            withContext(Dispatchers.IO) { enqueuePhoto(ctx, shot.readBytes()); shot.delete() }
-            store.lastSentTs = System.currentTimeMillis()
+            val bytes = withContext(Dispatchers.IO) { runCatching { shot.readBytes().also { shot.delete() } } }
+            bytes.onSuccess { onImage(it, true) }.onFailure { onStatus("No se pudo leer la foto") }
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
@@ -53,8 +56,8 @@ fun rememberSender(store: Store, onStatus: (String) -> Unit): Sender {
         if (ctx.contentResolver.getType(picked)?.startsWith("video/") == true) {
             sendVideo({ checkNotNull(ctx.contentResolver.openInputStream(picked)) }, fromCamera = false)
         } else scope.launch {
-            runCatching { withContext(Dispatchers.IO) { enqueuePhoto(ctx, LocalFiles.readAsJpeg(ctx, picked)) } }
-                .onSuccess { onStatus(""); store.lastSentTs = System.currentTimeMillis() }
+            runCatching { withContext(Dispatchers.IO) { LocalFiles.readAsJpeg(ctx, picked) } }
+                .onSuccess { onStatus(""); onImage(it, false) }
                 .onFailure { onStatus("No se pudo leer esa imagen") }
         }
     }

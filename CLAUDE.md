@@ -24,7 +24,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `data/Brushes.kt`, `data/Geometry.kt`, `ui/StrokeCache.kt` | Estilos de lápiz; caché de los trazos terminados (solo pantalla) |
 | `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
 | `ui/Theme.kt` | Naranja sobre crema o índigo oscuro, formas redondeadas; `themeMode` (Sistema/Claro/Oscuro) |
-| `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
+| `ui/PhotoTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
 | `data/Dates.kt` | Fecha desde el nombre de archivo, encabezados, recuerdos y horario del recordatorio |
 | `data/Network.kt` | Si la red actual es de uso medido |
@@ -34,7 +34,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `crypto/KeyWrap.kt` | Envuelve la clave de pareja con Android Keystore |
 | `Store.kt` | SharedPreferences `pw`: pareja, clave envuelta (`wkey`), ids procesados, ajustes |
 | `work/Workers.kt` | `SyncWorker` (15 min), `SendWorker` (tag `send`), `ReminderWorker` |
-| `widget/Widgets.kt` | Widgets de foto y de último dibujo recibido (Glance; el de dibujo sigue llamándose `NotesWidget`) |
+| `widget/Widgets.kt`, `WidgetConfigActivity.kt` | Widgets de lo último recibido; cada uno elige Todo, fotos o dibujos (Glance; el de dibujos sigue llamándose `NotesWidget`) |
 | `update/` | Auto-update desde GitHub Releases, verificando SHA-256 |
 
 ## Compilar, probar y publicar
@@ -71,11 +71,15 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Historial: vive en cada teléfono (`Pictures/Naranjita`, `naranjita_enviada_*` / `naranjita_recibida_*`).
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
 - Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
-  Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas` y no cambian el widget de foto.
+  Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas`.
 - En el lienzo, las fotos son `Sticker` con `isPhoto` y se pintan debajo de los trazos (se agarran con toque
-  largo); textos y stickers van encima. «Dibujar encima» desde Notas sigue usando la foto como fondo.
+  largo); textos y stickers van encima.
+- Foto o dibujo: cámara y galería abren el editor con la imagen de fondo y el lienzo toma su forma (lado largo
+  1080). Sin retoques se envía el original; con retoques sale como **foto** (JPEG de hasta 2160 px). Solo lo que
+  nace de un lienzo en blanco es **dibujo**, y «Dibujar encima» conserva el tipo de la imagen.
+- Pestañas: Foto (lo último recibido, foto o dibujo), Galería (todo junto, con filtro) y Ajustes. No hay «Notas».
 - Las notas de texto se quitaron en la 0.4.0; sus datos siguen en Firestore (`notes`), sin interfaz.
-- Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshPhotoWidget`/`refreshDrawingWidget`,
+- Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshWidgets`,
   nunca con `updateAll` a secas (la composición de Glance sigue viva y se queda con lo viejo).
 - Sin push: con la app abierta llega al instante; cerrada, el widget se refresca cada ~15 min o más
   (la optimización de batería lo retrasa).
@@ -109,13 +113,16 @@ Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781
 ## Siguiente
 
 **Mejoras del modo de dibujo**, publicadas juntas en la **0.10.0** (2026-12-13; plan:
-`~/.claude/plans/quiero-un-plan-de-jaunty-wall-of-b49202d4-702e-4e3a-a8c0-ddfba8b0c126.md`):
+`~/.claude/plans/quiero-un-plan-de-jaunty-wall-of-b49202d4-702e-4e3a-a8c0-ddfba8b0c126.md`). La pareja de Miguel
+ya se actualizó.
 
 - [x] Zoom y colores (probados por Miguel).
 - [x] Lápices; foto como sticker movible (toque largo), iconos y 20 stickers propios, y menú de la foto (recortar,
       voltear, duplicar, al frente, borrar). Probado en el emulador; Miguel pidió publicar.
-      Por mirar en el teléfono: spray tenue, tirones con muchos trazos, y un primer trazo que en el emulador
-      salió cortado una vez justo después de poner una foto.
+      Por mirar en el teléfono: spray tenue, tirones con muchos trazos, un primer trazo que en el emulador salió
+      cortado una vez justo después de poner una foto, y la opinión sobre los stickers.
+
+Lo siguiente es el editor de capas (ver «Pendiente»).
 
 Miguel vio que los dibujos llegan a «Notas» y no a la pestaña Foto («la casita»). Es así por diseño y se le explicó;
 se le ofreció cambiarlo y no lo ha pedido.
@@ -144,11 +151,35 @@ la barra de la foto de perfil.
 
 ## Pendiente
 
+Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
+
+- [ ] Pequeño editor de capas: ordenar fotos, dibujos, textos y stickers (subir/bajar). Hoy el orden es fijo:
+      fondo, fotos, todos los trazos en una sola capa, y encima textos y stickers (`Drawing.render`).
+- [x] Unir foto/galería y dibujo: publicado en la **0.11.0** (2026-12-13; ver «Decisiones»). Miguel probó en
+      «Naranjita Pruebas» y confirmó que funciona todo, widgets incluidos.
+
+Diseño acordado para las capas (lo siguiente): «lo nuevo encima»; cada tanda de
+trazos es una capa y en una lista se sube o baja cualquiera.
+
+Lo demás:
+
 - [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
-- [ ] Instalar y emparejar en el teléfono de la pareja (directamente la última versión)
+- [x] Instalar y emparejar en el teléfono de la pareja
+- [ ] Que la actualización no se quede atascada si se cancela el aviso de Play Protect (ver «Incidencias»)
 - [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
       (p. ej. Cloudflare Workers)
+
+## Incidencias
+
+**2026-12-13, actualización a 0.10.0 en el teléfono de la pareja de Miguel (resuelta).** Al pulsar «Actualizar»
+salió el aviso de Play Protect, eligió no analizar la app y dejó de actualizarse. El mismo día quedó instalada;
+no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
+
+- Causa probable (sin confirmar): la instalación quedó cancelada; si Android no avisa a `InstallResultReceiver`,
+  `Updater.busy` se queda en `true` y el botón sigue bloqueado hasta que muere el proceso.
+- Si se repite: forzar detención (o reiniciar), abrir, «Actualizar» y aceptar el análisis. Si no, instalar a mano
+  `releases/latest/download/app-release.apk` encima. **No desinstalar**: se pierde el emparejamiento.
 
 ## Notas de trabajo
 

@@ -16,6 +16,11 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,17 +44,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private enum class Filter(val label: String) { ALL("Todo"), PHOTOS("Fotos"), DRAWINGS("Dibujos") }
+
+/** Fotos, videos y dibujos juntos. [onDraw] abre el editor encima de una imagen. */
 @Composable
-fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
+fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var photos by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
-    // Los recuerdos incluyen los dibujos, que no salen en la cuadrícula.
-    var drawings by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
+    var all by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
+    var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
+    var selected by remember { mutableStateOf<GalleryPhoto?>(null) }
     suspend fun load() = withContext(Dispatchers.IO) {
-        drawings = LocalFiles.drawings(ctx)
-        photos = LocalFiles.gallery(ctx)
+        all = (LocalFiles.gallery(ctx) + LocalFiles.drawings(ctx)).sortedByDescending { it.ts }
     }
+    // Los videos se abren directos; una imagen pregunta si verla o dibujar encima.
+    fun open(p: GalleryPhoto) { if (p.video) openMedia(ctx, p) else selected = p }
     val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
     val partner = remember(avatarVersion) { LocalFiles.avatar(ctx, false) }
     // Al volver del visor (donde se puede borrar) se vuelve a leer.
@@ -58,14 +67,11 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
         onPauseOrDispose { job.cancel() }
     }
     LaunchedEffect(mediaVersion) { load() }
-    val list = photos ?: return
-    val past = remember(list, drawings) {
-        memories((list + drawings).sortedByDescending { it.ts }, { it.ts }, System.currentTimeMillis())
+    val loaded = all ?: return
+    val list = remember(loaded, filter) {
+        if (filter == Filter.ALL) loaded else loaded.filter { it.drawing == (filter == Filter.DRAWINGS) }
     }
-    if (list.isEmpty() && past.isEmpty()) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay fotos") }
-        return
-    }
+    val past = remember(list) { memories(list, { it.ts }, System.currentTimeMillis()) }
     val days = remember(list) {
         val now = System.currentTimeMillis()
         list.groupBy { dayLabel(it.ts, now) }
@@ -75,6 +81,17 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
         contentPadding = PaddingValues(bottom = MenuSpace),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        item(key = "filtro", span = { GridItemSpan(maxLineSpan) }) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Filter.entries.forEach { FilterChip(filter == it, { filter = it }, { Text(it.label) }) }
+            }
+        }
+        if (list.isEmpty()) item(key = "vacio", span = { GridItemSpan(maxLineSpan) }) {
+            Text(
+                if (filter == Filter.DRAWINGS) "Todavía no hay dibujos 🎨" else "Todavía no hay fotos",
+                Modifier.fillMaxWidth().padding(top = 48.dp), textAlign = TextAlign.Center,
+            )
+        }
         if (past.isNotEmpty()) item(key = "recuerdos", span = { GridItemSpan(maxLineSpan) }) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -82,7 +99,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
                         Text("$label · ${group.size}", style = MaterialTheme.typography.titleSmall)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             rowItems(group, key = { it.uri.toString() }) { p ->
-                                Box(Modifier.size(96.dp)) { MediaCell(p, if (p.sent) me else partner) { openMedia(ctx, p) } }
+                                Box(Modifier.size(96.dp)) { MediaCell(p, if (p.sent) me else partner) { open(p) } }
                             }
                         }
                     }
@@ -94,9 +111,23 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
                 Text(day, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
             }
             items(group, key = { it.uri.toString() }) { p ->
-                MediaCell(p, if (p.sent) me else partner) { openMedia(ctx, p) }
+                MediaCell(p, if (p.sent) me else partner) { open(p) }
             }
         }
+    }
+    selected?.let { p ->
+        val what = if (p.drawing) "dibujo" else "foto"
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = {
+                Text(
+                    if (p.sent) "Tu $what"
+                    else "${if (p.drawing) "Dibujo" else "Foto"} de ${Store(ctx).partnerName.ifBlank { "tu pareja" }}",
+                )
+            },
+            confirmButton = { TextButton(onClick = { selected = null; onDraw(p) }) { Text("Dibujar encima") } },
+            dismissButton = { TextButton(onClick = { selected = null; openMedia(ctx, p) }) { Text("Ver") } },
+        )
     }
 }
 

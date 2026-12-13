@@ -13,8 +13,7 @@ import com.miguel.parejawidget.Notifier
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
-import com.miguel.parejawidget.widget.refreshDrawingWidget
-import com.miguel.parejawidget.widget.refreshPhotoWidget
+import com.miguel.parejawidget.widget.refreshWidgets
 import com.miguel.parejawidget.work.Scheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -113,15 +112,16 @@ object Cloud {
             val ts = d.getLong("ts")!!
             val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
             val kind = Kind.of(d.getString("kind"))
-            // Una atrasada no debe tapar a la más nueva. Los dibujos tienen su propio widget.
+            // Una atrasada no debe tapar a la más nueva. Fotos y dibujos se guardan aparte para los widgets.
             if (kind == Kind.DRAWING) {
                 if (ts >= LocalFiles.drawingTs(ctx)) {
                     LocalFiles.saveDrawingThumb(ctx, thumb, ts)
-                    refreshDrawingWidget(ctx)
+                    refreshWidgets(ctx)
+                    onThumb()
                 }
             } else if (ts >= LocalFiles.partnerTs(ctx)) {
                 LocalFiles.savePartnerThumb(ctx, thumb, ts, kind == Kind.VIDEO)
-                refreshPhotoWidget(ctx)
+                refreshWidgets(ctx)
                 onThumb()
             }
             if (s.notifyIncoming && !s.wasNotified(d.id)) {

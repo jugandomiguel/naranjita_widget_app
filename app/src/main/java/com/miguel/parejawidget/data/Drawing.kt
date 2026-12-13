@@ -9,8 +9,14 @@ import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.roundToInt
 
-/** El lienzo es cuadrado; todas las medidas van en estas unidades, sea cual sea la pantalla. */
+/**
+ * Lado largo del lienzo; todas las medidas van en estas unidades, sea cual sea la pantalla. En blanco es cuadrado
+ * y al retocar una foto toma su forma.
+ */
 const val CANVAS_SIZE = 1080f
+
+/** Ancho y alto del lienzo para una foto de [width]×[height] píxeles. */
+fun canvasSize(width: Int, height: Int): Pair<Float, Float> = fit(width, height, CANVAS_SIZE)
 
 data class Point(val x: Float, val y: Float)
 data class Line(val points: List<Point>, val color: Int, val width: Float, val brush: Brush = Brush.PEN)
@@ -56,6 +62,8 @@ data class Drawing(
     val photo: Bitmap? = null,
     val lines: List<Line> = emptyList(),
     val stickers: List<Sticker> = emptyList(),
+    val width: Float = CANVAS_SIZE,
+    val height: Float = CANVAS_SIZE,
 ) {
     val isEmpty get() = photo == null && lines.isEmpty() && stickers.isEmpty() && background == -1
 
@@ -81,11 +89,14 @@ data class Drawing(
 
     /** Pinta igual en pantalla y al exportar. [canvas] ya debe estar en unidades del lienzo. */
     fun render(canvas: Canvas, strokes: (Canvas) -> Unit = { c -> lines.forEach { c.drawStroke(it) } }) {
-        val area = RectF(0f, 0f, CANVAS_SIZE, CANVAS_SIZE)
+        val area = RectF(0f, 0f, width, height)
         canvas.drawRect(area, Paint().apply { color = background })
         photo?.let {
-            val side = minOf(it.width, it.height)
-            val source = android.graphics.Rect((it.width - side) / 2, (it.height - side) / 2, (it.width + side) / 2, (it.height + side) / 2)
+            // Llena el lienzo sin deformarse; solo se recorta si no tienen la misma forma.
+            val scale = maxOf(width / it.width, height / it.height)
+            val w = (width / scale).roundToInt()
+            val h = (height / scale).roundToInt()
+            val source = android.graphics.Rect((it.width - w) / 2, (it.height - h) / 2, (it.width + w) / 2, (it.height + h) / 2)
             canvas.drawBitmap(it, source, area, Paint(Paint.FILTER_BITMAP_FLAG))
         }
         stickers.filter { it.isPhoto }.forEach { canvas.drawSticker(it) }

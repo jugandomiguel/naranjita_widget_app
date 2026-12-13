@@ -13,8 +13,7 @@ import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.Videos
 import com.miguel.parejawidget.data.inHours
 import com.miguel.parejawidget.update.Updater
-import com.miguel.parejawidget.widget.refreshDrawingWidget
-import com.miguel.parejawidget.widget.refreshPhotoWidget
+import com.miguel.parejawidget.widget.refreshWidgets
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import java.util.Calendar
@@ -33,8 +32,7 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             Cloud.fetchNewPhotos(applicationContext, inputData.getBoolean(FORCE, false))
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
             runCatching { Cloud.syncProfiles(applicationContext) }
-            refreshPhotoWidget(applicationContext)
-            refreshDrawingWidget(applicationContext)
+            refreshWidgets(applicationContext)
             autoUpdate(s)
             Result.success()
         } catch (e: Exception) { Result.retry() }

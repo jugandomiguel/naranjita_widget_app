@@ -49,14 +49,9 @@ import kotlinx.coroutines.withContext
 fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVersion: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var partner by remember { mutableStateOf<Bitmap?>(LocalFiles.partnerThumb(ctx)) }
-    var partnerTs by remember { mutableLongStateOf(LocalFiles.partnerTs(ctx)) }
+    var latest by remember { mutableStateOf(LocalFiles.latest(ctx, Show.ALL)) }
     var update by remember { mutableStateOf<RemoteVersion?>(null) }
-    var partnerVideo by remember { mutableStateOf(LocalFiles.partnerIsVideo(ctx)) }
-    fun refreshPartner() {
-        partner = LocalFiles.partnerThumb(ctx); partnerTs = LocalFiles.partnerTs(ctx); partnerVideo = LocalFiles.partnerIsVideo(ctx)
-    }
-    LaunchedEffect(mediaVersion) { refreshPartner() }
+    LaunchedEffect(mediaVersion) { latest = LocalFiles.latest(ctx, Show.ALL) }
     LaunchedEffect(Unit) {
         runCatching { Updater.checkForUpdate(BuildConfig.VERSION_CODE) }.onSuccess { update = it }
     }
@@ -64,21 +59,23 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
         Card(Modifier.fillMaxSize()) {
-            val b = partner
-            if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de ${store.partnerName.ifBlank { "tu pareja" }} 💌") }
-            else Box(Modifier.fillMaxSize().clickable(enabled = partnerVideo) {
+            val last = latest
+            if (last == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de ${store.partnerName.ifBlank { "tu pareja" }} 💌") }
+            else Box(Modifier.fillMaxSize().clickable(enabled = last.video) {
                 scope.launch {
                     // La miniatura llega antes que el video completo.
                     val saved = withContext(Dispatchers.IO) {
-                        LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == partnerTs }
+                        LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == last.ts }
                     }
                     if (saved != null) { onStatus(""); openMedia(ctx, saved) }
                     else onStatus(if (Kind.VIDEO in Cloud.waiting.value) "El video espera Wi‑Fi" else "El video todavía se está descargando")
                 }
             }) {
-                Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                if (partnerVideo) PlayBadge(72.dp, Modifier.align(Alignment.Center))
-                Text(ago(partnerTs), Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape)
+                // Un dibujo se ve entero; una foto llena la tarjeta.
+                Image(last.image.asImageBitmap(), null, Modifier.fillMaxSize(),
+                    contentScale = if (last.drawing) ContentScale.Fit else ContentScale.Crop)
+                if (last.video) PlayBadge(72.dp, Modifier.align(Alignment.Center))
+                Text(ago(last.ts), Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape)
                     .background(androidx.compose.ui.graphics.Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp),
                     color = androidx.compose.ui.graphics.Color.White)
             }

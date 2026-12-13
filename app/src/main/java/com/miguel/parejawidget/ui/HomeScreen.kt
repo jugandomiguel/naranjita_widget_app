@@ -51,19 +51,26 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         onDispose { profiles?.remove(); photos?.remove() }
     }
     val tabs = listOf(
-        MenuTab(R.drawable.ic_home, "Foto"), MenuTab(R.drawable.ic_draw, "Notas"),
+        MenuTab(R.drawable.ic_home, "Foto"),
         MenuTab(R.drawable.ic_gallery, "Galería"), MenuTab(R.drawable.ic_settings, "Ajustes"),
     )
     val pager = rememberPagerState { tabs.size }
     var status by remember { mutableStateOf("") }
-    val sender = rememberSender(store) { status = it }
+    val sender = rememberSender(store, { status = it }) { bytes, fromCamera ->
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { loadPhoto(bytes) } }
+                .onSuccess { DrawSession.start(it, asPhoto = true, original = bytes, fromCamera = fromCamera); drawing = true }
+                .onFailure { status = "No se pudo leer esa imagen" }
+        }
+    }
     // Una sola vez: al rotar o volver no se abre de nuevo.
     var shotOpened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (shootOnStart && !shotOpened) { shotOpened = true; sender.photo() } }
     fun draw(base: GalleryPhoto?) {
         scope.launch {
             val photo = base?.let { withContext(Dispatchers.IO) { runCatching { loadPhoto(ctx, it.uri) }.getOrNull() } }
-            DrawSession.start(photo)
+            // Encima de una foto sigue siendo foto; encima de un dibujo, dibujo.
+            DrawSession.start(photo, asPhoto = base?.drawing == false)
             drawing = true
         }
     }
@@ -72,8 +79,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { page -> when (page) {
             0 -> PhotoTab(store, status, { status = it }, mediaVersion)
-            1 -> NotesTab(mediaVersion, avatarVersion) { draw(it) }
-            2 -> GalleryTab(mediaVersion, avatarVersion)
+            1 -> GalleryTab(mediaVersion, avatarVersion) { draw(it) }
             else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
         } }
         FloatingMenu(

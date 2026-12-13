@@ -71,11 +71,27 @@ private val STICKERS = listOf(
 /** El dibujo en curso vive aquí para no perderse si Android recrea la pantalla (p. ej. al elegir una foto). */
 object DrawSession {
     private var history = History(Drawing())
+    /** Se retoca una foto: lo que salga va como foto. Si no, es un dibujo. */
+    var asPhoto = false
+        private set
+    /** La imagen tal como se eligió, para enviarla intacta si no se le hace nada. */
+    var original: ByteArray? = null
+        private set
+    /** Recién tomada con la cámara: cerrar el editor la perdería. */
+    var fromCamera = false
+        private set
     private var version by mutableIntStateOf(0)
 
     val drawing: Drawing get() { version; return history.current }
     val canUndo: Boolean get() { version; return history.canUndo }
-    fun start(photo: Bitmap? = null) { history = History(Drawing(photo = photo)); version++ }
+    fun start(photo: Bitmap? = null, asPhoto: Boolean = false, original: ByteArray? = null, fromCamera: Boolean = false) {
+        val (width, height) = photo?.takeIf { asPhoto }?.let { canvasSize(it.width, it.height) } ?: (CANVAS_SIZE to CANVAS_SIZE)
+        history = History(Drawing(photo = photo, width = width, height = height))
+        this.asPhoto = asPhoto
+        this.original = original
+        this.fromCamera = fromCamera
+        version++
+    }
     fun change(next: Drawing) { history.change(next); version++ }
     fun undo() { history.undo(); version++ }
 }
@@ -99,7 +115,8 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     var discard by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var viewport by remember { mutableStateOf(Viewport()) }
+    val fitted = remember { DrawSession.drawing.let { Viewport(width = it.width, height = it.height) } }
+    var viewport by remember { mutableStateOf(fitted) }
     var selected by remember { mutableStateOf<Int?>(null) } // la foto con el menú abierto
     var cropping by remember { mutableStateOf<Int?>(null) }
     var zooming by remember { mutableStateOf(false) }
@@ -115,8 +132,9 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
         store.recentColors = recent
     }
 
+    val asPhoto = DrawSession.asPhoto
     // Solo pregunta si hay algo que se perdería.
-    fun close() = if (!DrawSession.canUndo) { DrawSession.start(); onClose() } else discard = true
+    fun close() = if (!DrawSession.canUndo && !DrawSession.fromCamera) { DrawSession.start(); onClose() } else discard = true
     BackHandler { close() }
     BackHandler(selected != null) { selected = null }
 
@@ -144,13 +162,23 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
             Button(enabled = !drawing.isEmpty && !sending, onClick = {
                 sending = true
                 scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { enqueueDrawing(ctx, drawing) } }
+                    val untouched = DrawSession.original?.takeIf { !DrawSession.canUndo }
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            when {
+                                untouched != null -> enqueuePhoto(ctx, untouched)
+                                asPhoto -> enqueuePhoto(ctx, drawing.toPhoto())
+                                else -> enqueueDrawing(ctx, drawing)
+                            }
+                        }
+                    }
                         .onSuccess { store.lastSentTs = System.currentTimeMillis(); DrawSession.start(); onClose() }
-                        .onFailure { error = "No se pudo preparar el dibujo: ${it.message}"; sending = false }
+                        .onFailure { error = "No se pudo preparar el envío: ${it.message}"; sending = false }
                 }
             }) { ToolIcon(R.drawable.ic_send); Text("  Enviar") }
         }
-        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        // El lienzo ocupa lo que dejen los botones, con la forma de la foto o cuadrado.
+        Box(Modifier.fillMaxWidth().weight(1f), Alignment.Center) { Box(Modifier.aspectRatio(drawing.width / drawing.height)) {
             Canvas(
                 Modifier.fillMaxSize().clipToBounds().border(1.dp, Color.LightGray).pointerInput(Unit) {
                     awaitEachGesture {
@@ -289,7 +317,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                         PhotoAction.CROP -> cropping = index
                         PhotoAction.FLIP -> DrawSession.change(drawing.withSticker(index, photo.copy(flipped = !photo.flipped)))
                         PhotoAction.DUPLICATE -> addSticker(
-                            photo.copy(x = (photo.x + 60f).coerceAtMost(CANVAS_SIZE), y = (photo.y + 60f).coerceAtMost(CANVAS_SIZE)),
+                            photo.copy(x = (photo.x + 60f).coerceAtMost(drawing.width), y = (photo.y + 60f).coerceAtMost(drawing.height)),
                         )
                         PhotoAction.FRONT -> DrawSession.change(drawing.copy(stickers = drawing.stickers - drawing.stickers[index] + photo))
                         PhotoAction.DELETE -> DrawSession.change(drawing.withSticker(index, null))
@@ -297,10 +325,10 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                 }
             }
             if (viewport.zoom > 1f) FilledTonalButton(
-                onClick = { viewport = Viewport() },
+                onClick = { viewport = fitted },
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             ) { Text("100 %") }
-        }
+        } }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             // El primer toque vuelve al lápiz; el segundo abre la lista.
             FilterChip(
@@ -310,7 +338,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
             FilterChip(eraser, { eraser = true; showBrushes = false }, { Text("Borrador") }, leadingIcon = { ToolIcon(R.drawable.ic_eraser) })
             Tool(R.drawable.ic_text, "Texto") { dialog = Picker.TEXT }
             Tool(R.drawable.ic_sticker, "Sticker") { dialog = Picker.STICKER }
-            Tool(R.drawable.ic_background, "Fondo") { dialog = Picker.BACKGROUND }
+            if (!asPhoto) Tool(R.drawable.ic_background, "Fondo") { dialog = Picker.BACKGROUND }
             Tool(R.drawable.ic_gallery, "Foto") { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         if (showBrushes) BrushRow(brush, color) { brush = it; eraser = false; showBrushes = false }
@@ -382,13 +410,18 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     }
     if (discard) AlertDialog(
         onDismissRequest = { discard = false },
-        title = { Text("¿Descartar el dibujo?") },
+        title = { Text(if (asPhoto) "¿Descartar la foto?" else "¿Descartar el dibujo?") },
         confirmButton = { TextButton(onClick = { discard = false; DrawSession.start(); onClose() }) { Text("Descartar") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Seguir dibujando") } },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text("Seguir editando") } },
     )
 }
 
-fun loadPhoto(ctx: Context, uri: Uri): Bitmap = LocalFiles.decodeScaled(ctx, uri, 2160)
+/** Lado largo con el que se carga una foto para retocarla. */
+private const val PHOTO_SIZE = 2160
+
+fun loadPhoto(ctx: Context, uri: Uri): Bitmap = LocalFiles.decodeScaled(ctx, uri, PHOTO_SIZE)
+
+fun loadPhoto(bytes: ByteArray): Bitmap = LocalFiles.decodeScaled(bytes, PHOTO_SIZE)
 
 /** true si el dedo se queda en su sitio, él solo, lo que dura un toque largo. */
 private suspend fun AwaitPointerEventScope.staysStill(down: PointerInputChange): Boolean =
@@ -438,7 +471,7 @@ private suspend fun AwaitPointerEventScope.manipulate(base: Drawing, index: Int,
         event.changes.forEach { it.consume() }
     } while (event.changes.any { it.pressed })
     if (!moved) return true
-    val outside = sticker.x !in 0f..CANVAS_SIZE || sticker.y !in 0f..CANVAS_SIZE
+    val outside = sticker.x !in 0f..base.width || sticker.y !in 0f..base.height
     DrawSession.change(base.withSticker(index, sticker.takeUnless { outside }))
     return false
 }
@@ -480,8 +513,19 @@ private fun BrushRow(selected: Brush, color: Int, onPick: (Brush) -> Unit) {
 
 private const val OPAQUE = 0xFF000000.toInt()
 
-private fun Drawing.toBitmap(): Bitmap =
-    Bitmap.createBitmap(CANVAS_SIZE.toInt(), CANVAS_SIZE.toInt(), Bitmap.Config.ARGB_8888).also { render(android.graphics.Canvas(it)) }
+/** El lienzo pintado a [scale] píxeles por unidad. */
+private fun Drawing.toBitmap(scale: Float = 1f): Bitmap =
+    Bitmap.createBitmap((width * scale).roundToInt(), (height * scale).roundToInt(), Bitmap.Config.ARGB_8888).also {
+        val canvas = android.graphics.Canvas(it)
+        canvas.scale(scale, scale)
+        render(canvas)
+    }
+
+/** Una foto retocada sale con su forma y, si da, con más resolución que un dibujo (hasta 2160 px de lado largo). */
+private fun Drawing.toPhoto(): ByteArray {
+    val long = photo?.let { maxOf(it.width, it.height) } ?: 0
+    return LocalFiles.jpeg(toBitmap(long.coerceIn(CANVAS_SIZE.toInt(), PHOTO_SIZE) / CANVAS_SIZE), 92)
+}
 
 /** Exporta el lienzo, lo guarda en Imágenes/Naranjita Notas y lo deja en el outbox. */
 private fun enqueueDrawing(ctx: Context, drawing: Drawing) {

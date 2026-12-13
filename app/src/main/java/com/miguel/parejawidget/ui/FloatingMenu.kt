@@ -66,14 +66,19 @@ fun BoxScope.FloatingMenu(tabs: List<MenuTab>, current: Int, actions: List<MenuA
         }
         Surface(shape = CircleShape, shadowElevation = 8.dp, color = MaterialTheme.colorScheme.surfaceContainer) {
             Row(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Cada lado ocupa la mitad, para que el botón quede en el centro aunque no haya las mismas pestañas.
                 val half = tabs.size / 2
-                tabs.take(half).forEachIndexed { i, t -> TabButton(t, current == i) { open = false; onSelect(i) } }
+                Row(Modifier.weight(1f)) {
+                    tabs.take(half).forEachIndexed { i, t -> TabButton(t, current == i) { open = false; onSelect(i) } }
+                }
                 val turn by animateFloatAsState(if (open) 45f else 0f, label = "más")
                 FloatingActionButton(
                     onClick = { open = !open }, shape = CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
                 ) { Icon(painterResource(R.drawable.ic_add), if (open) "Cerrar" else "Enviar", Modifier.size(30.dp).rotate(turn)) }
-                tabs.drop(half).forEachIndexed { i, t -> TabButton(t, current == half + i) { open = false; onSelect(half + i) } }
+                Row(Modifier.weight(1f)) {
+                    tabs.drop(half).forEachIndexed { i, t -> TabButton(t, current == half + i) { open = false; onSelect(half + i) } }
+                }
             }
         }
     }
