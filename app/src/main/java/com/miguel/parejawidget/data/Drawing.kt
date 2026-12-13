@@ -20,6 +20,13 @@ fun canvasSize(width: Int, height: Int): Pair<Float, Float> = fit(width, height,
 
 data class Point(val x: Float, val y: Float)
 data class Line(val points: List<Point>, val color: Int, val width: Float, val brush: Brush = Brush.PEN)
+
+/** Lo que se apila en el lienzo: lo nuevo va encima, como en papel, y se puede reordenar. */
+sealed interface Layer
+
+/** Una tanda de trazos seguidos. */
+data class Strokes(val lines: List<Line>) : Layer
+
 /**
  * Un texto, un sticker o una foto centrado en (x, y), que se puede mover, agrandar y girar ([angle] en grados).
  * En los textos [size] es el tamaño de letra; en las imágenes, lo que mide su lado más largo.
@@ -27,10 +34,10 @@ data class Line(val points: List<Point>, val color: Int, val width: Float, val b
 data class Sticker(
     val text: String, val x: Float, val y: Float, val size: Float, val color: Int = 0, val angle: Float = 0f,
     val image: Bitmap? = null,
-    val isPhoto: Boolean = false, // las fotos van debajo de los trazos, para poder dibujarles encima
+    val isPhoto: Boolean = false, // con esquinas redondeadas, recorte y menú
     val crop: Crop = Crop(), // solo fotos
     val flipped: Boolean = false,
-)
+) : Layer
 
 /** Ancho y alto en el lienzo de un sticker con imagen, contando su recorte. */
 fun Sticker.imageSize(image: Bitmap): Pair<Float, Float> = fit(
@@ -60,21 +67,43 @@ fun snapAngle(angle: Float, margin: Float = 5f): Float {
 data class Drawing(
     val background: Int = -1, // blanco
     val photo: Bitmap? = null,
-    val lines: List<Line> = emptyList(),
-    val stickers: List<Sticker> = emptyList(),
+    val layers: List<Layer> = emptyList(), // de abajo arriba
     val width: Float = CANVAS_SIZE,
     val height: Float = CANVAS_SIZE,
 ) {
-    val isEmpty get() = photo == null && lines.isEmpty() && stickers.isEmpty() && background == -1
+    val isEmpty get() = photo == null && layers.isEmpty() && background == -1
 
-    fun withSticker(index: Int, sticker: Sticker?) = copy(
-        stickers = stickers.toMutableList().apply { if (sticker == null) removeAt(index) else set(index, sticker) },
+    /**
+     * El trazo sigue en la capa de arriba si es de trazos, o estrena una. El borrador quita de todas las capas
+     * de trazos y no toca fotos, textos ni stickers.
+     */
+    fun draw(line: Line): Drawing {
+        if (line.brush == Brush.ERASER) {
+            return copy(layers = layers.map { if (it is Strokes) Strokes(it.lines + line) else it })
+        }
+        val top = layers.lastOrNull() as? Strokes
+        return copy(layers = if (top != null) layers.dropLast(1) + Strokes(top.lines + line) else layers + Strokes(listOf(line)))
+    }
+
+    fun add(layer: Layer) = copy(layers = layers + layer)
+
+    /** Cambia la capa [index], o la quita si [layer] es null. */
+    fun withLayer(index: Int, layer: Layer?) = copy(
+        layers = layers.toMutableList().apply { if (layer == null) removeAt(index) else set(index, layer) },
     )
 
-    /** Índice del texto o sticker de más arriba (o foto, con [photos]) que toca (x, y). */
-    fun stickerAt(x: Float, y: Float, photos: Boolean = false): Int? = stickers.indices.reversed().firstOrNull {
-        val s = stickers[it]
-        s.isPhoto == photos && s.contains(x, y)
+    /** Sube (1) o baja (-1) la capa [index]; en los extremos no hace nada. */
+    fun moved(index: Int, by: Int): Drawing {
+        val to = index + by
+        if (index !in layers.indices || to !in layers.indices) return this
+        return copy(layers = layers.toMutableList().apply { add(to, removeAt(index)) })
+    }
+
+    fun toFront(index: Int) = copy(layers = layers.toMutableList().apply { add(removeAt(index)) })
+
+    /** Índice del texto, sticker o foto de más arriba que toca (x, y). */
+    fun stickerAt(x: Float, y: Float): Int? = layers.indices.reversed().firstOrNull {
+        (layers[it] as? Sticker)?.contains(x, y) == true
     }
 
     private fun Sticker.contains(px: Float, py: Float): Boolean {
@@ -87,8 +116,14 @@ data class Drawing(
         return p.x in (x - halfWidth)..(x + halfWidth) && p.y in (y - halfHeight)..(y + halfHeight)
     }
 
-    /** Pinta igual en pantalla y al exportar. [canvas] ya debe estar en unidades del lienzo. */
-    fun render(canvas: Canvas, strokes: (Canvas) -> Unit = { c -> lines.forEach { c.drawStroke(it) } }) {
+    /**
+     * Pinta igual en pantalla y al exportar. [canvas] ya debe estar en unidades del lienzo. [strokes] pinta las
+     * líneas de la capa de trazos que está en el índice que recibe.
+     */
+    fun render(
+        canvas: Canvas,
+        strokes: (Canvas, Int, List<Line>) -> Unit = { c, _, lines -> lines.forEach { c.drawStroke(it) } },
+    ) {
         val area = RectF(0f, 0f, width, height)
         canvas.drawRect(area, Paint().apply { color = background })
         photo?.let {
@@ -99,12 +134,23 @@ data class Drawing(
             val source = android.graphics.Rect((it.width - w) / 2, (it.height - h) / 2, (it.width + w) / 2, (it.height + h) / 2)
             canvas.drawBitmap(it, source, area, Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        stickers.filter { it.isPhoto }.forEach { canvas.drawSticker(it) }
-        // Los trazos van en su propia capa para que el borrador no agujeree el fondo ni las fotos.
-        val layer = canvas.saveLayer(area, null)
-        strokes(canvas)
-        canvas.restoreToCount(layer)
-        stickers.filterNot { it.isPhoto }.forEach { canvas.drawSticker(it) }
+        layers.forEachIndexed { index, layer -> drawLayer(canvas, layer) { strokes(it, index, (layer as Strokes).lines) } }
+    }
+
+    /** Una sola capa, sin fondo: para la lista de capas. */
+    fun drawLayer(
+        canvas: Canvas, layer: Layer,
+        strokes: (Canvas) -> Unit = { c -> (layer as Strokes).lines.forEach { c.drawStroke(it) } },
+    ) {
+        when (layer) {
+            is Sticker -> canvas.drawSticker(layer)
+            is Strokes -> {
+                // Cada tanda va en su propia capa para que el borrador no agujeree lo que hay debajo.
+                val saved = canvas.saveLayer(RectF(0f, 0f, width, height), null)
+                strokes(canvas)
+                canvas.restoreToCount(saved)
+            }
+        }
     }
 }
 

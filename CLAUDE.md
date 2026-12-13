@@ -18,6 +18,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
+| `ui/LayersSheet.kt` | Panel «Capas»: miniaturas, subir, bajar y borrar |
 | `ui/PhotoEdit.kt`, `data/Crop.kt` | Menú de la foto y recorte (rectángulo libre, no destruye la imagen) |
 | `data/Viewport.kt` | Zoom y desplazamiento del lienzo (solo pantalla) |
 | `ui/ColorPicker.kt`, `data/Colors.kt` | Paleta, selector libre, fila de recientes |
@@ -72,8 +73,10 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
 - Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
   Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas`.
-- En el lienzo, las fotos son `Sticker` con `isPhoto` y se pintan debajo de los trazos (se agarran con toque
-  largo); textos y stickers van encima.
+- Capas: `Drawing.layers` es una sola lista de abajo arriba, con `Strokes` (una tanda de trazos) y `Sticker`
+  (texto, sticker o foto con `isPhoto`). Lo nuevo va encima; el fondo queda siempre debajo. El borrador se añade a
+  todas las capas de trazos y no toca lo demás. Fotos, textos y stickers se mueven con toque largo, para poder
+  pintar encima deslizando. `StrokeCache` hay uno por capa de trazos (una imagen de pantalla cada uno).
 - Foto o dibujo: cámara y galería abren el editor con la imagen de fondo y el lienzo toma su forma (lado largo
   1080). Sin retoques se envía el original; con retoques sale como **foto** (JPEG de hasta 2160 px). Solo lo que
   nace de un lienzo en blanco es **dibujo**, y «Dibujar encima» conserva el tipo de la imagen.
@@ -97,9 +100,12 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.6.0**: modo oscuro, recuerdos en la Galería,
-Wi‑Fi y datos, aviso al recibir, horario del recordatorio y nombre de la pareja. Falta que Miguel la confirme.
-Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye ajustes para después).
+Publicada la **0.12.0** (`main` y release al día), con el editor de capas. Sigue en «Pendiente» el editor de
+texto.
+Recién publicada, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
+teléfono de su pareja no se sabe qué versión tiene.
+Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
+ajustes para después).
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
 - [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas
@@ -120,12 +126,14 @@ ya se actualizó.
 - [x] Lápices; foto como sticker movible (toque largo), iconos y 20 stickers propios, y menú de la foto (recortar,
       voltear, duplicar, al frente, borrar). Probado en el emulador; Miguel pidió publicar.
       Por mirar en el teléfono: spray tenue, tirones con muchos trazos, un primer trazo que en el emulador salió
-      cortado una vez justo después de poner una foto, y la opinión sobre los stickers.
+      cortado una vez justo después de poner una foto (arreglado en la 0.12.0), y la opinión sobre los stickers.
 
-Lo siguiente es el editor de capas (ver «Pendiente»).
+**Editor de capas**: publicado en la **0.12.0** (2026-12-13). Probado en el emulador; Miguel lo probó en
+«Naranjita Pruebas» y dijo que va bien.
+De paso se arregló el trazo que podía salir cortado cuando la pantalla iba atrasada (no contaba el punto donde se
+levanta el dedo).
 
-Miguel vio que los dibujos llegan a «Notas» y no a la pestaña Foto («la casita»). Es así por diseño y se le explicó;
-se le ofreció cambiarlo y no lo ha pedido.
+Lo siguiente es el editor de texto (ver «Pendiente»).
 
 La variante `pruebas` está en `main`; no requiere release.
 
@@ -153,13 +161,18 @@ la barra de la foto de perfil.
 
 Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 
-- [ ] Pequeño editor de capas: ordenar fotos, dibujos, textos y stickers (subir/bajar). Hoy el orden es fijo:
-      fondo, fotos, todos los trazos en una sola capa, y encima textos y stickers (`Drawing.render`).
+- [x] Editor de capas: ver «Siguiente» y «Decisiones».
 - [x] Unir foto/galería y dibujo: publicado en la **0.11.0** (2026-12-13; ver «Decisiones»). Miguel probó en
       «Naranjita Pruebas» y confirmó que funciona todo, widgets incluidos.
+- [ ] Editor de texto: elegir fuente y color (anotado el 2026-12-13, por diseñar).
 
-Diseño acordado para las capas (lo siguiente): «lo nuevo encima»; cada tanda de
-trazos es una capa y en una lista se sube o baja cualquiera.
+### Texto (por diseñar con Miguel antes de programar)
+
+- Hoy: un diálogo «Escribir» de una línea; `Sticker.text` toma el color del lápiz en ese momento (opaco), tamaño
+  110, y no se puede editar después. Pintado en `drawSticker`; el área de toque usa `measureText` con la fuente
+  por defecto (habrá que medir con la elegida).
+- Por preguntar: qué fuentes (las de Android o propias incluidas en el APK, con licencia libre), si se puede
+  reeditar un texto ya puesto, y si hay contorno, fondo o varias líneas.
 
 Lo demás:
 
@@ -183,6 +196,9 @@ no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
 
 ## Notas de trabajo
 
+- Probar en el emulador: tras `install -r`, abrir con `am start -n com.miguel.parejawidget/.MainActivity`. Botón ＋
+  en (540, 2215) y «Enviar» del editor en (901, 223) con la pantalla de 1080×2400.
+- Widgets: mantener pulsado → lápiz abre `WidgetConfigActivity`. Funcionó en el emulador y en el teléfono de Miguel.
 - Para poner un widget en el emulador sin arrastrarlo: llamar temporalmente a `requestPinAppWidget` desde
   `MainActivity` y pulsar «Add to home screen». El emulador ya tiene los dos puestos.
 

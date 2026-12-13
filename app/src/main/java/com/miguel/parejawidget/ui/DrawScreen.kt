@@ -96,7 +96,7 @@ object DrawSession {
     fun undo() { history.undo(); version++ }
 }
 
-private enum class Picker { TEXT, STICKER, COLOR, BACKGROUND }
+private enum class Picker { TEXT, STICKER, COLOR, BACKGROUND, LAYERS }
 
 @Composable
 fun DrawScreen(store: Store, onClose: () -> Unit) {
@@ -120,7 +120,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     var selected by remember { mutableStateOf<Int?>(null) } // la foto con el menú abierto
     var cropping by remember { mutableStateOf<Int?>(null) }
     var zooming by remember { mutableStateOf(false) }
-    val strokes = remember { StrokeCache() }
+    val caches = remember { mutableMapOf<Int, StrokeCache>() } // una por capa de trazos
     val haptics = LocalHapticFeedback.current
     val drawing = DrawSession.drawing
     val shown = preview ?: drawing
@@ -139,8 +139,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     BackHandler(selected != null) { selected = null }
 
     fun addSticker(sticker: Sticker) {
-        val current = DrawSession.drawing
-        DrawSession.change(current.copy(stickers = current.stickers + sticker))
+        DrawSession.change(DrawSession.drawing.add(sticker))
         dialog = null
         selected = null
     }
@@ -187,7 +186,6 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                         val scale = viewport.scale(side)
                         val base = DrawSession.drawing
                         val start = viewport.toCanvas(down.position.x, down.position.y, side)
-                        val hit = base.stickerAt(start.x, start.y)
                         down.consume()
                         if (selected != null) {
                             // Con el menú abierto, tocar fuera solo lo cierra.
@@ -213,23 +211,23 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                             loupe = null
                             picking = false
                             choose(picked)
-                        } else if (hit != null) {
-                            manipulate(base, hit, scale) { preview = it }
                         } else {
                             val points = mutableListOf(start)
                             // El grosor va con el zoom: en pantalla se ve igual y acercarse sirve para el detalle.
                             val thickness = (if (eraser) width * 2 else width) / viewport.zoom
                             val style = if (eraser) Brush.ERASER else brush
-                            fun traced() = base.copy(lines = base.lines + Line(points.toList(), color, thickness, style))
+                            fun traced() = base.draw(Line(points.toList(), color, thickness, style))
                             var pinching = false
                             var travelled = 0f
                             preview = traced()
-                            // Sobre una foto, dejar el dedo quieto la agarra; si se mueve, dibuja encima.
-                            val photo = base.stickerAt(start.x, start.y, photos = true)
-                            if (photo != null && staysStill(down)) {
+                            // Sobre una foto, texto o sticker, dejar el dedo quieto lo agarra; si se mueve, dibuja encima.
+                            val hit = base.stickerAt(start.x, start.y)
+                            if (hit != null && staysStill(down)) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 preview = null
-                                if (manipulate(base, photo, scale) { preview = it }) selected = photo
+                                if (manipulate(base, hit, scale) { preview = it } && (base.layers[hit] as Sticker).isPhoto) {
+                                    selected = hit
+                                }
                                 preview = null
                                 return@awaitEachGesture
                             }
@@ -251,7 +249,10 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                                         viewport = viewport.transform(centroid.x, centroid.y, event.calculateZoom(), pan.x, pan.y, side)
                                     }
                                 } else {
-                                    event.changes.firstOrNull { it.id == down.id && it.pressed }?.let {
+                                    // Al levantar también cuenta: con la pantalla atrasada, ahí llega lo último del trazo.
+                                    event.changes.firstOrNull {
+                                        it.id == down.id && (it.pressed || it.previousPressed && it.position != it.previousPosition)
+                                    }?.let {
                                         travelled += (it.position - it.previousPosition).getDistance()
                                         points += viewport.toCanvas(it.position.x, it.position.y, side)
                                         preview = traced()
@@ -273,11 +274,16 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                     canvas.save()
                     canvas.scale(viewport.scale(size.width), viewport.scale(size.width))
                     canvas.translate(-viewport.x, -viewport.y)
-                    shown.render(canvas) { layer ->
-                        strokes.draw(layer, drawing.lines, viewport, size.width.toInt(), zooming)
+                    shown.render(canvas) { layer, index, lines ->
+                        val done = (drawing.layers.getOrNull(index) as? Strokes)?.lines.orEmpty()
+                        if (done.isNotEmpty()) {
+                            caches.getOrPut(index) { StrokeCache() }.draw(layer, done, viewport, size.width.toInt(), zooming)
+                        }
                         // El trazo en curso, que todavía no es parte del dibujo.
-                        shown.lines.drop(drawing.lines.size).forEach { layer.drawStroke(it) }
+                        lines.drop(done.size).forEach { layer.drawStroke(it) }
                     }
+                    // Sueltan su imagen las capas que ya no son de trazos.
+                    caches.keys.retainAll { drawing.layers.getOrNull(it) is Strokes }
                     canvas.restore()
                 }
                 loupe?.let { (finger, picked) ->
@@ -290,7 +296,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                     drawCircle(Color.White, radius, at, style = Stroke(3.dp.toPx()))
                 }
             }
-            val menu = selected?.let { index -> drawing.stickers.getOrNull(index)?.takeIf { it.isPhoto }?.let { index to it } }
+            val menu = selected?.let { index -> (drawing.layers.getOrNull(index) as? Sticker)?.takeIf { it.isPhoto }?.let { index to it } }
             if (menu != null) Box(Modifier.matchParentSize().layout { measurable, constraints ->
                 val row = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val photo = menu.second
@@ -315,12 +321,12 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                     selected = null
                     when (action) {
                         PhotoAction.CROP -> cropping = index
-                        PhotoAction.FLIP -> DrawSession.change(drawing.withSticker(index, photo.copy(flipped = !photo.flipped)))
+                        PhotoAction.FLIP -> DrawSession.change(drawing.withLayer(index, photo.copy(flipped = !photo.flipped)))
                         PhotoAction.DUPLICATE -> addSticker(
                             photo.copy(x = (photo.x + 60f).coerceAtMost(drawing.width), y = (photo.y + 60f).coerceAtMost(drawing.height)),
                         )
-                        PhotoAction.FRONT -> DrawSession.change(drawing.copy(stickers = drawing.stickers - drawing.stickers[index] + photo))
-                        PhotoAction.DELETE -> DrawSession.change(drawing.withSticker(index, null))
+                        PhotoAction.FRONT -> DrawSession.change(drawing.toFront(index))
+                        PhotoAction.DELETE -> DrawSession.change(drawing.withLayer(index, null))
                     }
                 }
             }
@@ -336,6 +342,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                 leadingIcon = { ToolIcon(R.drawable.ic_draw) },
             )
             FilterChip(eraser, { eraser = true; showBrushes = false }, { Text("Borrador") }, leadingIcon = { ToolIcon(R.drawable.ic_eraser) })
+            Tool(R.drawable.ic_layers, "Capas") { selected = null; dialog = Picker.LAYERS }
             Tool(R.drawable.ic_text, "Texto") { dialog = Picker.TEXT }
             Tool(R.drawable.ic_sticker, "Sticker") { dialog = Picker.STICKER }
             if (!asPhoto) Tool(R.drawable.ic_background, "Fondo") { dialog = Picker.BACKGROUND }
@@ -353,19 +360,19 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
         }
         if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall)
         else if (picking) Text("Toca el lienzo o arrastra el dedo para tomar un color.", style = MaterialTheme.typography.bodySmall)
-        else if (drawing.stickers.isNotEmpty()) Text(
-            (if (drawing.stickers.any { it.isPhoto }) "Mantén pulsada una foto para moverla o editarla. " else "") +
-                "Los textos y stickers se arrastran. Con dos dedos se agrandan y giran; fuera del lienzo se borran.",
+        else if (drawing.layers.any { it is Sticker }) Text(
+            "Mantén pulsado para mover una foto, texto o sticker. Sin soltar, con dos dedos se agranda y gira; " +
+                "fuera del lienzo se borra.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
 
     cropping?.let { index ->
-        val photo = drawing.stickers.getOrNull(index)
+        val photo = drawing.layers.getOrNull(index) as? Sticker
         val image = photo?.image
         if (photo != null && image != null) CropDialog(image, photo.crop, photo.flipped, onCancel = { cropping = null }) { crop ->
             val at = recrop(Placement(photo.x, photo.y, photo.size), photo.angle, photo.flipped, image.width, image.height, photo.crop, crop)
-            DrawSession.change(drawing.withSticker(index, photo.copy(crop = crop, x = at.x, y = at.y, size = at.size)))
+            DrawSession.change(drawing.withLayer(index, photo.copy(crop = crop, x = at.x, y = at.y, size = at.size)))
             cropping = null
         }
     }
@@ -406,6 +413,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
             DrawSession.change(DrawSession.drawing.copy(background = it, photo = null))
             dialog = null
         }
+        Picker.LAYERS -> LayersSheet(drawing, onDismiss = { dialog = null }) { DrawSession.change(it) }
         null -> {}
     }
     if (discard) AlertDialog(
@@ -437,16 +445,16 @@ private suspend fun AwaitPointerEventScope.staysStill(down: PointerInputChange):
     } == null
 
 /**
- * Mueve con un dedo, y agranda y gira con dos, el sticker [index] de [base] hasta que se levantan.
+ * Mueve con un dedo, y agranda y gira con dos, el sticker de la capa [index] de [base] hasta que se levantan.
  * Si acaba fuera del lienzo se borra. [scale] son los píxeles de pantalla por unidad del lienzo.
- * Devuelve true si era una foto y se soltó sin haberla movido.
+ * Devuelve true si se soltó sin haberlo movido.
  */
 private suspend fun AwaitPointerEventScope.manipulate(base: Drawing, index: Int, scale: Float, onPreview: (Drawing) -> Unit): Boolean {
-    var sticker = base.stickers[index]
+    var sticker = base.layers[index] as Sticker
     var turn = sticker.angle // sin el imán, para que se pueda salir de la posición recta
     val sizes = if (sticker.image == null) 50f..700f else 100f..1600f
-    // Una foto no se mueve con el temblor del dedo: soltarla en su sitio abre el menú.
-    var moved = !sticker.isPhoto
+    // El temblor del dedo no mueve nada: soltar en su sitio abre el menú de las fotos.
+    var moved = false
     var held = Offset.Zero
     do {
         val event = awaitPointerEvent()
@@ -467,12 +475,12 @@ private suspend fun AwaitPointerEventScope.manipulate(base: Drawing, index: Int,
             x = sticker.x + pan.x / scale, y = sticker.y + pan.y / scale,
             size = (sticker.size * event.calculateZoom()).coerceIn(sizes),
         )
-        onPreview(base.withSticker(index, sticker))
+        onPreview(base.withLayer(index, sticker))
         event.changes.forEach { it.consume() }
     } while (event.changes.any { it.pressed })
     if (!moved) return true
     val outside = sticker.x !in 0f..base.width || sticker.y !in 0f..base.height
-    DrawSession.change(base.withSticker(index, sticker.takeUnless { outside }))
+    DrawSession.change(base.withLayer(index, sticker.takeUnless { outside }))
     return false
 }
 
