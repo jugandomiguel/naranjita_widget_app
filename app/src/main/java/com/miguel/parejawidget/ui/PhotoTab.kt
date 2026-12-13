@@ -44,7 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun PhotoTab(store: Store, shootOnStart: Boolean) {
+fun PhotoTab(store: Store, shootOnStart: Boolean, mediaVersion: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var partner by remember { mutableStateOf<Bitmap?>(LocalFiles.partnerThumb(ctx)) }
@@ -96,20 +96,7 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
     var shotOpened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (shootOnStart && !shotOpened) { shotOpened = true; camera.launch(uri) } }
 
-    // Mientras la app está abierta, escucha fichas nuevas en vivo.
-    DisposableEffect(Unit) {
-        var reg: com.google.firebase.firestore.ListenerRegistration? = null
-        scope.launch {
-            runCatching { Cloud.ensureAuth() }
-            reg = Cloud.listenPhotos(ctx) { docs ->
-                scope.launch(Dispatchers.IO) {
-                    runCatching { Cloud.processPhotos(ctx, docs) { refreshPartner() } }
-                    refreshPartner()
-                }
-            }
-        }
-        onDispose { reg?.remove() }
-    }
+    LaunchedEffect(mediaVersion) { refreshPartner() }
     LaunchedEffect(Unit) {
         runCatching { Updater.checkForUpdate(BuildConfig.VERSION_CODE) }.onSuccess { update = it }
     }
@@ -136,7 +123,7 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
         }
         val incoming by Cloud.incoming.collectAsState()
         incoming?.let {
-            ProgressLine("Recibiendo ${if (it.video) "video" else "foto"}…", it.done * 100 / maxOf(it.total, 1))
+            ProgressLine("Recibiendo ${it.kind.label}…", it.done * 100 / maxOf(it.total, 1))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { camera.launch(uri) }, Modifier.weight(1f)) { Text("📷 Foto") }

@@ -38,7 +38,7 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/photo_widget_info" />
         </receiver>
-        <receiver android:name=".widget.NotesWidgetReceiver" android:exported="true" android:label="Notas compartidas">
+        <receiver android:name=".widget.NotesWidgetReceiver" android:exported="true" android:label="Dibujo de mi pareja">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/notes_widget_info" />
         </receiver>

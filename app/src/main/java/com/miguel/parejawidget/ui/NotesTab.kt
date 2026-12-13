@@ -1,70 +1,54 @@
 package com.miguel.parejawidget.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.miguel.parejawidget.data.*
-import java.util.UUID
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.miguel.parejawidget.data.GalleryPhoto
+import com.miguel.parejawidget.data.LocalFiles
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+/** Dibujos enviados y recibidos. [onDraw] abre el editor, vacío o encima de uno de ellos. */
 @Composable
-fun NotesTab() {
+fun NotesTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto?) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val notes by remember { Cloud.notesFlow(ctx) }.collectAsState(initial = LocalFiles.readNotes(ctx))
-    var editing by remember { mutableStateOf<Note?>(null) }
+    var drawings by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
+    var selected by remember { mutableStateOf<GalleryPhoto?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
+    val partner: Bitmap? = remember(avatarVersion) { LocalFiles.avatar(ctx, false) }
+    LifecycleResumeEffect(Unit) { reload++; onPauseOrDispose { } }
+    LaunchedEffect(mediaVersion, reload) { drawings = withContext(Dispatchers.IO) { LocalFiles.drawings(ctx) } }
+
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(notes, key = { it.id }) { n ->
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(NOTE_COLORS[n.color.coerceIn(0, NOTE_COLORS.lastIndex)])
-                    .clickable { editing = n }.padding(14.dp)) {
-                    Text(n.text, color = androidx.compose.ui.graphics.Color.Black)
-                }
-            }
+        if (drawings.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay dibujos 🎨") }
+        else LazyVerticalGrid(
+            GridCells.Fixed(2), Modifier.fillMaxSize().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(drawings, key = { it.uri.toString() }) { d -> MediaCell(d, if (d.sent) me else partner) { selected = d } }
         }
-        FloatingActionButton(onClick = { editing = Note(UUID.randomUUID().toString(), "", 0, 0) },
-            Modifier.align(Alignment.BottomEnd).padding(20.dp)) { Text("＋") }
+        ExtendedFloatingActionButton(onClick = { onDraw(null) }, Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
+            Text("✏️ Dibujar")
+        }
     }
-    editing?.let { n ->
-        var text by remember(n.id) { mutableStateOf(n.text) }
-        var color by remember(n.id) { mutableIntStateOf(n.color) }
+    selected?.let { d ->
         AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text(if (n.text.isEmpty()) "Nueva nota" else "Editar nota") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 3)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NOTE_COLORS.forEachIndexed { i, c ->
-                            Box(Modifier.size(if (i == color) 36.dp else 28.dp).clip(CircleShape).background(c).clickable { color = i })
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (text.isNotBlank()) scope.launch { runCatching { Cloud.saveNote(ctx, n.copy(text = text.trim(), color = color)) } }
-                    editing = null
-                }) { Text("Guardar") }
-            },
-            dismissButton = {
-                Row {
-                    if (n.text.isNotEmpty()) TextButton(onClick = { scope.launch { runCatching { Cloud.deleteNote(ctx, n.id) } }; editing = null }) { Text("Borrar") }
-                    TextButton(onClick = { editing = null }) { Text("Cancelar") }
-                }
-            },
+            onDismissRequest = { selected = null },
+            title = { Text(if (d.sent) "Tu dibujo" else "Dibujo de tu pareja") },
+            confirmButton = { TextButton(onClick = { selected = null; scope.launch { onDraw(d) } }) { Text("Dibujar encima") } },
+            dismissButton = { TextButton(onClick = { selected = null; openMedia(ctx, d) }) { Text("Ver") } },
         )
     }
 }

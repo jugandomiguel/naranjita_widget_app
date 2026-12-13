@@ -21,12 +21,9 @@ import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
-import androidx.glance.layout.Column
 import androidx.glance.layout.ContentScale
-import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
-import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
@@ -34,7 +31,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.data.LocalFiles
-import com.miguel.parejawidget.data.NOTE_COLORS
 import com.miguel.parejawidget.data.ago
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -50,7 +46,7 @@ suspend fun refreshPhotoWidget(context: Context) {
     PhotoWidget().updateAll(context)
 }
 
-suspend fun refreshNotesWidget(context: Context) {
+suspend fun refreshDrawingWidget(context: Context) {
     version.update { it + 1 }
     NotesWidget().updateAll(context)
 }
@@ -92,27 +88,20 @@ class PhotoWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = PhotoWidget()
 }
 
+/** El último dibujo recibido. Conserva el nombre de la clase para no quitar los widgets ya puestos. */
 class NotesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             val v by version.collectAsState()
-            val notes = remember(v) { LocalFiles.readNotes(context).take(4) }
-            Column(
-                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFFFFDE7))).padding(8.dp)
+            val bmp = remember(v) { LocalFiles.drawingThumb(context) }
+            Box(
+                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFFFFDE7)))
                     .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),
+                contentAlignment = Alignment.Center,
             ) {
-                if (notes.isEmpty()) {
-                    Text("Sin notas todavía 📝", style = TextStyle(color = ColorProvider(Color.DarkGray), fontSize = 14.sp))
-                }
-                notes.forEach { n ->
-                    Text(
-                        n.text.take(80), GlanceModifier.fillMaxWidth().cornerRadius(8.dp)
-                            .background(ColorProvider(NOTE_COLORS[n.color.coerceIn(0, NOTE_COLORS.lastIndex)])).padding(6.dp),
-                        style = TextStyle(color = ColorProvider(Color.Black), fontSize = 13.sp),
-                        maxLines = 2,
-                    )
-                    Spacer(GlanceModifier.height(4.dp))
-                }
+                if (bmp != null) Image(ImageProvider(bmp), "Dibujo de tu pareja", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                else Text("Sin dibujos todavía 🎨", GlanceModifier.padding(12.dp),
+                    style = TextStyle(color = ColorProvider(Color.DarkGray), fontSize = 14.sp))
             }
         }
     }

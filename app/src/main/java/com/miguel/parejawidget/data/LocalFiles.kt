@@ -9,18 +9,11 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
-import androidx.compose.ui.graphics.Color
 import androidx.exifinterface.media.ExifInterface
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
-
-data class Note(val id: String, val text: String, val color: Int, val ts: Long)
-
-val NOTE_COLORS = listOf(Color(0xFFFFF59D), Color(0xFFF8BBD0), Color(0xFFB3E5FC), Color(0xFFC8E6C9), Color(0xFFFFE0B2))
 
 fun ago(ts: Long): String {
     val m = (System.currentTimeMillis() - ts) / 60000
@@ -42,6 +35,15 @@ object LocalFiles {
         File(dir(ctx), "latest.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun partnerTs(ctx: Context): Long = File(dir(ctx), "latest.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
 
+    // El último dibujo recibido, para el widget.
+    fun saveDrawingThumb(ctx: Context, jpeg: ByteArray, ts: Long) {
+        File(dir(ctx), "drawing.jpg").writeBytes(jpeg)
+        File(dir(ctx), "drawing.ts").writeText(ts.toString())
+    }
+    fun drawingThumb(ctx: Context): Bitmap? =
+        File(dir(ctx), "drawing.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+    fun drawingTs(ctx: Context): Long = File(dir(ctx), "drawing.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
+
     /** Fotos hechas que aún no terminan de subirse. */
     fun outbox(ctx: Context) = File(ctx.filesDir, "outbox").apply { mkdirs() }
 
@@ -53,17 +55,27 @@ object LocalFiles {
     /** Guarda en Imágenes/Naranjita o Películas/Naranjita (sin permisos: Android 10+). */
     fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false) { it.write(bytes) }
 
+    /** Los dibujos van en su propio álbum: la Galería de la app muestra solo fotos y videos. */
+    private const val DRAWINGS = "Pictures/Naranjita Notas"
+    fun saveDrawing(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false, DRAWINGS) { it.write(bytes) }
+    fun saveDrawing(ctx: Context, file: File, name: String) =
+        insert(ctx, name, false, DRAWINGS) { out -> file.inputStream().use { it.copyTo(out) } }
+    fun drawings(ctx: Context): List<GalleryPhoto> = media(ctx, false, "$DRAWINGS/").sortedByDescending { it.ts }
+
     fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) =
         insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } }
 
     private fun collection(video: Boolean) =
         if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
-    private fun insert(ctx: Context, name: String, video: Boolean, write: (OutputStream) -> Unit) {
+    private fun insert(
+        ctx: Context, name: String, video: Boolean,
+        folder: String = if (video) "Movies/Naranjita" else "Pictures/Naranjita", write: (OutputStream) -> Unit,
+    ) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/Naranjita" else "Pictures/Naranjita")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
             put(MediaStore.MediaColumns.IS_PENDING, 1) // no se ve a medio escribir
         }
         val uri = ctx.contentResolver.insert(collection(video), values) ?: error("no se pudo crear el archivo")
@@ -125,7 +137,7 @@ object LocalFiles {
         return jpeg(Bitmap.createScaledBitmap(square, 256, 256, true), 85)
     }
 
-    private fun decodeScaled(ctx: Context, uri: Uri, max: Int): Bitmap =
+    fun decodeScaled(ctx: Context, uri: Uri, max: Int): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             val long = maxOf(info.size.width, info.size.height)
@@ -152,13 +164,4 @@ object LocalFiles {
         return ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     }
 
-    fun writeNotes(ctx: Context, notes: List<Note>) {
-        val arr = JSONArray()
-        notes.forEach { arr.put(JSONObject().put("id", it.id).put("t", it.text).put("c", it.color).put("ts", it.ts)) }
-        File(ctx.filesDir, "notes.json").writeText(arr.toString())
-    }
-    fun readNotes(ctx: Context): List<Note> = runCatching {
-        val arr = JSONArray(File(ctx.filesDir, "notes.json").readText())
-        (0 until arr.length()).map { arr.getJSONObject(it).let { o -> Note(o.getString("id"), o.getString("t"), o.getInt("c"), o.getLong("ts")) } }
-    }.getOrDefault(emptyList())
 }

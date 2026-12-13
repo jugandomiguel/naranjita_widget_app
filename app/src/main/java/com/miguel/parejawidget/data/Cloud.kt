@@ -11,22 +11,26 @@ import com.google.firebase.firestore.Source
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
-import com.miguel.parejawidget.widget.refreshNotesWidget
+import com.miguel.parejawidget.widget.refreshDrawingWidget
 import com.miguel.parejawidget.widget.refreshPhotoWidget
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
-import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
 
+/** Qué viaja por el buzón. Sin el campo "kind" en la ficha, es una foto. */
+enum class Kind(val label: String) {
+    PHOTO("foto"), VIDEO("video"), DRAWING("dibujo");
+
+    companion object {
+        fun of(value: String?) = when (value) { "video" -> VIDEO; "drawing" -> DRAWING; else -> PHOTO }
+    }
+}
+
 /** Descarga en curso de algo de la pareja, para la barra de la pestaña Foto. */
-data class Incoming(val video: Boolean, val done: Int, val total: Int)
+data class Incoming(val kind: Kind, val done: Int, val total: Int)
 
 /** Todo lo que viaja a Firebase va cifrado de extremo a extremo con la clave del QR. */
 object Cloud {
@@ -53,7 +57,7 @@ object Cloud {
      * Sube el original en trozos cifrados y, al final, la "ficha" que avisa al otro teléfono.
      * Si se corta, continúa desde el último trozo confirmado.
      */
-    suspend fun send(ctx: Context, file: File, id: String, video: Boolean, onProgress: suspend (Int) -> Unit = {}) {
+    suspend fun send(ctx: Context, file: File, id: String, kind: Kind, onProgress: suspend (Int) -> Unit = {}) {
         val s = Store(ctx); ensureAuth()
         val key = s.key!!
         val size = file.length()
@@ -72,12 +76,13 @@ object Cloud {
                 onProgress(percent(i + 1))
             }
         }
-        val poster = if (video) Videos.poster(file) else file.readBytes()
+        val poster = if (kind == Kind.VIDEO) Videos.poster(file) else file.readBytes()
         val thumb = Crypto.encrypt(key, LocalFiles.makeThumb(poster), "thumb:$id")
         val data = mutableMapOf<String, Any>(
             "sender" to s.deviceId, "ts" to System.currentTimeMillis(), "size" to size, "thumb" to Blob.fromBytes(thumb),
         )
-        if (video) { data["kind"] = "video"; data["parts"] = n } else data["n"] = n
+        if (kind == Kind.VIDEO) data["parts"] = n else data["n"] = n
+        if (kind != Kind.PHOTO) data["kind"] = kind.name.lowercase()
         doc.set(data).await()
     }
 
@@ -99,8 +104,15 @@ object Cloud {
         for (d in fresh) runCatching {
             val ts = d.getLong("ts")!!
             val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
-            if (ts >= LocalFiles.partnerTs(ctx)) { // una atrasada no debe tapar a la más nueva
-                LocalFiles.savePartnerThumb(ctx, thumb, ts, d.getString("kind") == "video")
+            val kind = Kind.of(d.getString("kind"))
+            // Una atrasada no debe tapar a la más nueva. Los dibujos tienen su propio widget.
+            if (kind == Kind.DRAWING) {
+                if (ts >= LocalFiles.drawingTs(ctx)) {
+                    LocalFiles.saveDrawingThumb(ctx, thumb, ts)
+                    refreshDrawingWidget(ctx)
+                }
+            } else if (ts >= LocalFiles.partnerTs(ctx)) {
+                LocalFiles.savePartnerThumb(ctx, thumb, ts, kind == Kind.VIDEO)
                 refreshPhotoWidget(ctx)
                 onThumb()
             }
@@ -115,10 +127,11 @@ object Cloud {
     /** Baja los trozos que falten (se conservan en caché si se corta), arma el archivo y lo guarda. */
     private suspend fun download(ctx: Context, s: Store, key: ByteArray, d: DocumentSnapshot): Boolean {
         val n = partsOf(d)!!; val ts = d.getLong("ts")!!
-        val video = d.getString("kind") == "video"
+        val kind = Kind.of(d.getString("kind"))
+        val video = kind == Kind.VIDEO
         val refs = (0 until n).map { d.reference.collection("chunks").document(chunkName(it)) }
         val dir = File(ctx.cacheDir, "incoming/${d.id}")
-        fun report() { incoming.value = Incoming(video, (0 until n).count { File(dir, "$it").exists() }, n) }
+        fun report() { incoming.value = Incoming(kind, (0 until n).count { File(dir, "$it").exists() }, n) }
         report()
         refs.forEachIndexed { i, ref ->
             val part = File(dir, "$i")
@@ -137,7 +150,10 @@ object Cloud {
         if (!intact) { s.markProcessed(d.id); dir.deleteRecursively(); return false } // alterada: no se reintenta en bucle
         // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
         val name = "naranjita_recibida_$ts" + if (video) ".mp4" else ".jpg"
-        if (runCatching { LocalFiles.saveToGallery(ctx, full, name, video) }.isFailure) return false
+        val saved = runCatching {
+            if (kind == Kind.DRAWING) LocalFiles.saveDrawing(ctx, full, name) else LocalFiles.saveToGallery(ctx, full, name, video)
+        }
+        if (saved.isFailure) return false
         s.markProcessed(d.id)
         db.batch().also { b ->
             refs.forEach { b.delete(it) }
@@ -182,46 +198,4 @@ object Cloud {
             onChange()
         }
 
-    // ---------- Notas ----------
-
-    private fun decodeNotes(ctx: Context, docs: List<DocumentSnapshot>): List<Note> {
-        val key = Store(ctx).key ?: return emptyList()
-        return docs.mapNotNull { d ->
-            runCatching {
-                val o = JSONObject(String(Crypto.decrypt(key, d.getBlob("enc")!!.toBytes(), "note:${d.id}")))
-                Note(d.id, o.getString("t"), o.getInt("c"), d.getLong("ts") ?: 0)
-            }.getOrNull()
-        }.sortedByDescending { it.ts }
-    }
-
-    suspend fun syncNotes(ctx: Context) {
-        if (!Store(ctx).paired) return
-        ensureAuth()
-        val docs = couple(Store(ctx)).collection("notes").get().await().documents
-        LocalFiles.writeNotes(ctx, decodeNotes(ctx, docs))
-        refreshNotesWidget(ctx)
-    }
-
-    fun notesFlow(ctx: Context): Flow<List<Note>> = callbackFlow {
-        ensureAuth()
-        val reg = couple(Store(ctx)).collection("notes").addSnapshotListener { snap, _ ->
-            if (snap == null) return@addSnapshotListener
-            val list = decodeNotes(ctx, snap.documents)
-            LocalFiles.writeNotes(ctx, list)
-            trySend(list)
-            launch { refreshNotesWidget(ctx) }
-        }
-        awaitClose { reg.remove() }
-    }
-
-    suspend fun saveNote(ctx: Context, n: Note) {
-        val s = Store(ctx); ensureAuth()
-        val json = JSONObject().put("t", n.text).put("c", n.color).toString().toByteArray()
-        couple(s).collection("notes").document(n.id)
-            .set(mapOf("enc" to Blob.fromBytes(Crypto.encrypt(s.key!!, json, "note:${n.id}")), "ts" to System.currentTimeMillis())).await()
-    }
-
-    suspend fun deleteNote(ctx: Context, id: String) {
-        ensureAuth(); couple(Store(ctx)).collection("notes").document(id).delete().await()
-    }
 }

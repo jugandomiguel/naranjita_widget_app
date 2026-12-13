@@ -1,19 +1,19 @@
 package com.miguel.parejawidget.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.LocalFiles
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
@@ -21,31 +21,62 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     val scope = rememberCoroutineScope()
     // Cambia cuando llega o se elige una foto de perfil, para volver a leerlas.
     var avatarVersion by remember { mutableIntStateOf(0) }
+    // Cambia cuando llega una foto, video o dibujo.
+    var mediaVersion by remember { mutableIntStateOf(0) }
+    var drawing by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(Unit) {
-        var reg: com.google.firebase.firestore.ListenerRegistration? = null
+        var profiles: com.google.firebase.firestore.ListenerRegistration? = null
+        var photos: com.google.firebase.firestore.ListenerRegistration? = null
         scope.launch {
             runCatching {
                 Cloud.ensureAuth()
-                reg = Cloud.listenProfiles(ctx) { avatarVersion++ }
+                profiles = Cloud.listenProfiles(ctx) { avatarVersion++ }
+                // Mientras la app está abierta, escucha fichas nuevas en vivo, sea cual sea la pestaña.
+                photos = Cloud.listenPhotos(ctx) { docs ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching { Cloud.processPhotos(ctx, docs) { mediaVersion++ } }
+                        }
+                        mediaVersion++
+                    }
+                }
             }
             // Si la foto propia se eligió cuando no se pudo subir, se reintenta al abrir.
             if (!store.avatarUploaded) LocalFiles.avatarBytes(ctx)?.let {
                 runCatching { Cloud.saveProfile(ctx, it) }.onSuccess { store.avatarUploaded = true }
             }
         }
-        onDispose { reg?.remove() }
+        onDispose { profiles?.remove(); photos?.remove() }
     }
-    val tabs = listOf("Foto", "Notas", "Galería", "Ajustes")
+    val tabs = listOf("📷" to "Foto", "🎨" to "Notas", "🖼️" to "Galería", "⚙️" to "Ajustes")
     val pager = rememberPagerState { tabs.size }
-    Column(Modifier.fillMaxSize()) {
-        TabRow(pager.currentPage) {
-            tabs.forEachIndexed { i, t -> Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) }) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f)) { page -> when (page) {
+                0 -> PhotoTab(store, shootOnStart, mediaVersion)
+                1 -> NotesTab(mediaVersion, avatarVersion) { base ->
+                    scope.launch {
+                        val photo = base?.let { withContext(Dispatchers.IO) { runCatching { loadPhoto(ctx, it.uri) }.getOrNull() } }
+                        DrawSession.start(photo)
+                        drawing = true
+                    }
+                }
+                2 -> GalleryTab(mediaVersion, avatarVersion)
+                else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
+            } }
+            // Los márgenes del sistema ya los pone la actividad.
+            NavigationBar(windowInsets = WindowInsets(0, 0, 0, 0)) {
+                tabs.forEachIndexed { i, (icon, label) ->
+                    NavigationBarItem(
+                        selected = pager.currentPage == i,
+                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                        icon = { Text(icon) },
+                        label = { Text(label) },
+                    )
+                }
+            }
         }
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page -> when (page) {
-            0 -> PhotoTab(store, shootOnStart)
-            1 -> NotesTab()
-            2 -> GalleryTab(avatarVersion)
-            else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
-        } }
+        // Encima de todo, para que deslizar al dibujar no cambie de pestaña.
+        if (drawing) Surface(Modifier.fillMaxSize()) { DrawScreen(store) { drawing = false } }
     }
 }

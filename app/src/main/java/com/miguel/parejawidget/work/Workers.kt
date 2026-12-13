@@ -8,10 +8,11 @@ import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.Notifier
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.Cloud
+import com.miguel.parejawidget.data.Kind
 import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.Videos
 import com.miguel.parejawidget.update.Updater
-import com.miguel.parejawidget.widget.refreshNotesWidget
+import com.miguel.parejawidget.widget.refreshDrawingWidget
 import com.miguel.parejawidget.widget.refreshPhotoWidget
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
@@ -20,18 +21,17 @@ import java.util.concurrent.TimeUnit
 
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-/** Cada ~15 min: trae fotos y notas nuevas, refresca widgets y (si está permitido) se actualiza sola. */
+/** Cada ~15 min: trae fotos y dibujos nuevos, refresca widgets y (si está permitido) se actualiza sola. */
 class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val s = Store(applicationContext)
         if (!s.paired) return Result.success()
         return try {
             Cloud.fetchNewPhotos(applicationContext)
-            Cloud.syncNotes(applicationContext)
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
             runCatching { Cloud.syncProfiles(applicationContext) }
             refreshPhotoWidget(applicationContext)
-            refreshNotesWidget(applicationContext)
+            refreshDrawingWidget(applicationContext)
             autoUpdate(s)
             Result.success()
         } catch (e: Exception) { Result.retry() }
@@ -60,14 +60,16 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val input = File(inputData.getString("path") ?: return Result.failure())
         val id = inputData.getString("id") ?: return Result.failure()
-        val video = input.extension != "jpg"
+        // El outbox dice qué es por la extensión: .jpg foto, .draw dibujo, .video/.mp4 video.
+        val kind = when (input.extension) { "jpg" -> Kind.PHOTO; "draw" -> Kind.DRAWING; else -> Kind.VIDEO }
+        val video = kind == Kind.VIDEO
         val s = Store(applicationContext)
         return try {
             // Sin primer plano Android corta los trabajos largos; si no lo permite ahora, se intenta igual.
             if (video) runCatching { setForeground(foreground(true, -1)) }
             val file = if (video) prepareVideo(s, input.parentFile!!, id) else input
             if (file == null || !file.exists()) return Result.success()
-            Cloud.send(applicationContext, file, id, video) { report(video, false, it) }
+            Cloud.send(applicationContext, file, id, kind) { report(video, false, it) }
             s.lastDeliveredTs = System.currentTimeMillis()
             file.delete(); s.forgetSend(id); Result.success()
         } catch (e: CancellationException) {

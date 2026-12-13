@@ -35,7 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun GalleryTab(avatarVersion: Int) {
+fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var photos by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
@@ -46,6 +46,7 @@ fun GalleryTab(avatarVersion: Int) {
         val job = scope.launch { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
         onPauseOrDispose { job.cancel() }
     }
+    LaunchedEffect(mediaVersion) { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
     val list = photos ?: return
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay fotos") }
@@ -64,19 +65,20 @@ fun GalleryTab(avatarVersion: Int) {
                 Text(day, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
             }
             items(group, key = { it.uri.toString() }) { p ->
-                GalleryCell(p, if (p.sent) me else partner)
+                MediaCell(p, if (p.sent) me else partner) { openMedia(ctx, p) }
             }
         }
     }
 }
 
+/** Miniatura cuadrada con la foto de perfil de quien la envió. */
 @Composable
-private fun GalleryCell(p: GalleryPhoto, avatar: Bitmap?) {
+fun MediaCell(p: GalleryPhoto, avatar: Bitmap?, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val thumb by produceState<Bitmap?>(null, p.uri) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
     }
-    Box(Modifier.aspectRatio(1f).clickable { openMedia(ctx, p) }) {
+    Box(Modifier.aspectRatio(1f).clickable(onClick = onClick)) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
         Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))

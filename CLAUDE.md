@@ -1,6 +1,6 @@
 # Pareja Widget («Naranjita»)
 
-App Android de Miguel y su pareja: la foto de la otra persona en un widget, notas compartidas y galería.
+App Android de Miguel y su pareja: la foto de la otra persona en un widget, dibujos tipo Noteit y galería.
 Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 - applicationId `com.miguel.parejawidget`; Kotlin + Compose + Glance, minSdk 29, target 37. Misma toolchain que `../LimpiaEspacio`.
@@ -15,17 +15,18 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 |---|---|
 | `MainActivity.kt`, `ParejaApp.kt` | Arranque, tema, caché de Firestore (20 MB), programa los workers |
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
-| `ui/HomeScreen.kt` | Pestañas y escucha de fotos de perfil |
+| `ui/HomeScreen.kt` | Menú inferior, pestañas deslizables y escucha en vivo (fotos y perfiles) |
+| `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
 | `data/Dates.kt` | Fecha desde el nombre de archivo y encabezados de la galería |
-| `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, notas |
-| `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`), caché de notas |
+| `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, videos y dibujos |
+| `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`, `Pictures/Naranjita Notas`) |
 | `crypto/Crypto.kt` | AES-256-GCM, troceado, formato del QR (`pw1.<coupleId>.<clave>`) |
 | `crypto/KeyWrap.kt` | Envuelve la clave de pareja con Android Keystore |
 | `Store.kt` | SharedPreferences `pw`: pareja, clave envuelta (`wkey`), ids procesados, ajustes |
 | `work/Workers.kt` | `SyncWorker` (15 min), `SendWorker` (tag `send`), `ReminderWorker` |
-| `widget/Widgets.kt` | Widgets de foto y de notas (Glance) |
+| `widget/Widgets.kt` | Widgets de foto y de último dibujo recibido (Glance; el de dibujo sigue llamándose `NotesWidget`) |
 | `update/` | Auto-update desde GitHub Releases, verificando SHA-256 |
 
 ## Compilar, probar y publicar
@@ -55,7 +56,10 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   y restaurarlo.
 - Historial: vive en cada teléfono (`Pictures/Naranjita`, `naranjita_enviada_*` / `naranjita_recibida_*`).
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
-- Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshPhotoWidget`/`refreshNotesWidget`,
+- Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
+  Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas` y no cambian el widget de foto.
+- Las notas de texto se quitaron en la 0.4.0; sus datos siguen en Firestore (`notes`), sin interfaz.
+- Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshPhotoWidget`/`refreshDrawingWidget`,
   nunca con `updateAll` a secas (la composición de Glance sigue viva y se queda con lo viejo).
 - Sin push: con la app abierta llega al instante; cerrada, el widget se refresca cada ~15 min o más
   (la optimización de batería lo retrasa).
@@ -67,29 +71,30 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.3.1** (probada en el emulador; falta que Miguel la confirme en su teléfono). El plan aprobado de tres etapas está en
-`~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md`: 0.2.0 y 0.3.0 hechas, falta la 0.4.0.
+Publicada la **0.4.0**; `main` al día. Las tres etapas del plan
+`~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md` están hechas.
 
-- [x] Emparejamiento QR, fotos, notas, widgets, recordatorios, releases y auto-update
-- [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas (reglas `profiles` ya en la consola);
-      Miguel confirmó que funciona
-- [x] 0.3.0 videos. Miguel confirmó en su teléfono: llega el video, se reproduce desde Galería y conserva el original
-- [x] 0.3.1 barras de carga (compresión, subida, recepción, actualización), botón «Actualizar» bloqueado mientras
-      trabaja, pestañas deslizables, video reproducible desde Foto y arreglo del widget que no se refrescaba
+- [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
+- [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas
+- [x] 0.3.0 videos (confirmado en el teléfono de Miguel)
+- [x] 0.3.1 barras de carga, botón «Actualizar» bloqueado mientras trabaja, pestañas deslizables, video
+      reproducible desde Foto y arreglo del widget que no se refrescaba (Miguel actualizó; widget sin probar)
+- [x] 0.4.0 menú abajo y dibujos tipo Noteit
 
 ## Siguiente
 
-Que Miguel confirme la 0.3.1 en su teléfono; la barra de actualización se verá al actualizar *desde* ella.
-Después, 0.4.0.
+No hay etapa en curso: esperar a que Miguel pruebe la 0.4.0 en su teléfono y diga qué falla o qué quiere.
 
-## Sin probar
+Por confirmar en el teléfono real:
+- Actualizar a la 0.4.0 muestra la barra de descarga y el botón gris.
+- Menú abajo, dibujar, agrandar un texto o emoji con dos dedos, color de fondo, enviar.
+- Los dos widgets cambian al recibir varias cosas seguidas (pendiente desde la 0.3.1).
 
-De la 0.3.0: opción «Guardar el video original» apagada, corte de red a mitad de envío/descarga y HDR.
-De la 0.3.1: barra de la foto de perfil, y todo en el teléfono real.
+Sin probar tampoco: «Guardar el video original» apagado, corte de red a mitad de envío/descarga de video, HDR y
+la barra de la foto de perfil.
 
 ## Pendiente
 
-- [ ] 0.4.0 dibujos tipo Noteit (reemplazan las notas de texto; avisar a Miguel que copie las que quiera conservar)
 - [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
 - [ ] Instalar y emparejar en el teléfono de la pareja (directamente la última versión)
@@ -104,3 +109,8 @@ De la 0.3.1: barra de la foto de perfil, y todo en el teléfono real.
 - Play Protect rechazó una vez la actualización (`INSTALL_FAILED_VERIFICATION_FAILURE`); reintentando o instalando
   el APK del release a mano se resuelve, sin desinstalar.
 - El emulador tiene de foto de perfil un círculo naranja sobre verde de prueba y archivos de prueba en su galería.
+- El emulador puede estar ya abierto (`adb devices`); los widgets están en la segunda página del inicio.
+- Lo que se envía desde el emulador le llega al teléfono real de Miguel.
+- Para probar la barra de actualización: instalar en el emulador un debug con `versionCode` menor
+  (`adb install -r -d`); la instalación falla al final por la firma distinta, es lo esperado.
+- Para ver las barras de envío/recepción: `adb -s emulator-5554 emu network speed umts` (restaurar con `full`).
