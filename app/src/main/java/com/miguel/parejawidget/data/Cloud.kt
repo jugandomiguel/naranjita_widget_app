@@ -35,7 +35,7 @@ object Cloud {
 
     private fun couple(s: Store) = db.collection("couples").document(s.coupleId!!)
     fun photosQuery(ctx: Context): Query =
-        couple(Store(ctx)).collection("photos").orderBy("ts", Query.Direction.DESCENDING).limit(5)
+        couple(Store(ctx)).collection("photos").orderBy("ts", Query.Direction.DESCENDING).limit(30)
 
     // ---------- Fotos ----------
 
@@ -66,7 +66,10 @@ object Cloud {
         return processPhotos(ctx, photosQuery(ctx).get().await().documents)
     }
 
-    /** Miniatura primero (actualiza el widget ya), luego el original a la galería y se borran los trozos. */
+    /**
+     * Miniatura primero (actualiza el widget ya), luego el original a la galería. Lo descargado se borra
+     * de Firestore: es un buzón, así las fotos anteriores pendientes entran en la siguiente consulta.
+     */
     suspend fun processPhotos(ctx: Context, docs: List<DocumentSnapshot>): Int = photoLock.withLock {
         val s = Store(ctx); val key = s.key ?: return 0
         var got = 0
@@ -76,20 +79,25 @@ object Cloud {
             val n = d.getLong("n")?.toInt() ?: continue
             runCatching {
                 val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
-                LocalFiles.savePartnerThumb(ctx, thumb, ts)
-                PhotoWidget().updateAll(ctx)
+                if (ts >= LocalFiles.partnerTs(ctx)) { // una atrasada no debe tapar a la más nueva
+                    LocalFiles.savePartnerThumb(ctx, thumb, ts)
+                    PhotoWidget().updateAll(ctx)
+                }
             }
             val chunks = d.reference.collection("chunks").orderBy("i").get().await()
             if (chunks.size() != n) continue // todavía subiendo o incompleta
-            val ok = runCatching {
-                val full = Chunker.decrypt(key, d.id, chunks.documents.map { it.getBlob("data")!!.toBytes() })
-                LocalFiles.saveToGallery(ctx, full, "naranjita_$ts.jpg")
-            }.isSuccess
-            if (ok) {
-                db.batch().also { b -> chunks.documents.forEach { b.delete(it.reference) } }.commit().await()
-                got++
-            }
-            s.markProcessed(d.id) // si falló el descifrado (alterada), no se reintenta en bucle
+            val full = runCatching {
+                Chunker.decrypt(key, d.id, chunks.documents.map { it.getBlob("data")!!.toBytes() })
+            }.getOrNull()
+            if (full == null) { s.markProcessed(d.id); continue } // alterada: no se reintenta en bucle
+            // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
+            if (runCatching { LocalFiles.saveToGallery(ctx, full, "naranjita_recibida_$ts.jpg") }.isFailure) continue
+            s.markProcessed(d.id)
+            db.batch().also { b ->
+                chunks.documents.forEach { b.delete(it.reference) }
+                b.delete(d.reference)
+            }.commit().await()
+            got++
         }
         got
     }

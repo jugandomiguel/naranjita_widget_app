@@ -9,7 +9,7 @@ App Android de Miguel y su pareja: foto de la otra persona en un widget + notas 
 - Compilar: `export JAVA_HOME=~/.local/jdk/jdk-21.0.13.1+2; ./gradlew assembleRelease`. Subir `versionCode` en cada release.
 
 ## Decisiones
-- Fotos originales: se parten en trozos de 900 KiB, cada uno cifrado con AES-GCM, en Firestore (`couples/{id}/photos/{photoId}/chunks`). El receptor los borra tras bajarlos. Sin Firebase Storage (exige plan Blaze).
+- Fotos originales: se parten en trozos de 900 KiB, cada uno cifrado con AES-GCM, en Firestore (`couples/{id}/photos/{photoId}/chunks`). El receptor borra trozos y ficha tras bajarlos (Firestore es solo un buzón); el historial vive en cada teléfono, en Imágenes/Naranjita, y se ve en la pestaña Galería. Sin Firebase Storage (exige plan Blaze).
 - **Sin push FCM**: enviarlo entre móviles necesita Cloud Functions (Blaze). El widget se refresca por WorkManager cada ~15 min y al instante con la app abierta (listener Firestore).
 - Seguridad: `firestore.rules` (pegar en consola Firebase). El acceso depende del `coupleId` secreto del QR + cifrado E2E.
 - La clave AES se guarda en SharedPreferences envuelta con una clave de Android Keystore (`crypto/KeyWrap.kt`); `Store.key` migra la antigua sin envolver.

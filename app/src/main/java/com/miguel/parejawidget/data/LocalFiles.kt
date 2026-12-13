@@ -1,10 +1,12 @@
 package com.miguel.parejawidget.data
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.ui.graphics.Color
 import androidx.exifinterface.media.ExifInterface
@@ -22,6 +24,8 @@ fun ago(ts: Long): String {
     val m = (System.currentTimeMillis() - ts) / 60000
     return when { m < 1 -> "ahora"; m < 60 -> "hace $m min"; m < 1440 -> "hace ${m / 60} h"; else -> "hace ${m / 1440} d" }
 }
+
+data class GalleryPhoto(val uri: Uri, val sent: Boolean)
 
 object LocalFiles {
     private fun dir(ctx: Context) = File(ctx.filesDir, "partner").apply { mkdirs() }
@@ -49,8 +53,25 @@ object LocalFiles {
             put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Naranjita")
         }
-        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-        ctx.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("no se pudo crear la imagen")
+        checkNotNull(ctx.contentResolver.openOutputStream(uri)) { "no se pudo escribir la imagen" }.use { it.write(bytes) }
+    }
+
+    /** Fotos de Imágenes/Naranjita, de la más nueva a la más vieja. Sin permisos solo se ven las creadas por la app. */
+    fun gallery(ctx: Context): List<GalleryPhoto> = buildList {
+        ctx.contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
+            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/Naranjita%"),
+            "${MediaStore.Images.Media.DATE_ADDED} DESC",
+        )?.use { c ->
+            while (c.moveToNext()) add(
+                GalleryPhoto(
+                    ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
+                    sent = c.getString(1).orEmpty().startsWith("naranjita_enviada_"),
+                ),
+            )
+        }
     }
 
     /** Miniatura JPEG de máx. 720 px, ya girada según EXIF (para widget y vista previa). */

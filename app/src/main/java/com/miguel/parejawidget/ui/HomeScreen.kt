@@ -1,6 +1,8 @@
 package com.miguel.parejawidget.ui
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -8,6 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,12 +46,13 @@ import java.util.UUID
 @Composable
 fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Foto", "Notas", "Ajustes")
+    val tabs = listOf("Foto", "Notas", "Galería", "Ajustes")
     Column(Modifier.fillMaxSize()) {
         TabRow(tab) { tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
         when (tab) {
             0 -> PhotoTab(store, shootOnStart)
             1 -> NotesTab()
+            2 -> GalleryTab()
             else -> SettingsTab(store, onUnpaired)
         }
     }
@@ -69,7 +75,7 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
             withContext(Dispatchers.IO) {
                 val bytes = shot.readBytes()
                 val id = UUID.randomUUID().toString()
-                LocalFiles.saveToGallery(ctx, bytes, "naranjita_${System.currentTimeMillis()}.jpg")
+                runCatching { LocalFiles.saveToGallery(ctx, bytes, "naranjita_enviada_${System.currentTimeMillis()}.jpg") }
                 LocalFiles.saveSentThumb(ctx, bytes)
                 val out = File(LocalFiles.outbox(ctx), "$id.jpg")
                 shot.copyTo(out, overwrite = true); shot.delete()
@@ -216,6 +222,45 @@ fun NotesTab() {
                 }
             },
         )
+    }
+}
+
+@Composable
+fun GalleryTab() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var photos by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
+    // Al volver del visor (donde se puede borrar) se vuelve a leer.
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
+        onPauseOrDispose { job.cancel() }
+    }
+    val list = photos ?: return
+    if (list.isEmpty()) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay fotos") }
+        return
+    }
+    LazyVerticalGrid(
+        GridCells.Fixed(3), Modifier.fillMaxSize().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        gridItems(list, key = { it.uri.toString() }) { p -> GalleryCell(p) }
+    }
+}
+
+@Composable
+private fun GalleryCell(p: GalleryPhoto) {
+    val ctx = LocalContext.current
+    val thumb by produceState<Bitmap?>(null, p.uri) {
+        value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
+    }
+    Box(Modifier.aspectRatio(1f).clickable {
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { ctx.startActivity(view) }
+    }) {
+        thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (p.sent) Text("↑", Modifier.align(Alignment.TopEnd).background(androidx.compose.ui.graphics.Color(0x99000000)).padding(horizontal = 6.dp),
+            color = androidx.compose.ui.graphics.Color.White)
     }
 }
 
