@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -114,12 +115,16 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                     val hit = base.stickerAt(start.x, start.y)
                     down.consume()
                     if (hit != null) {
-                        // Sobre un texto o emoji: un dedo lo mueve, dos lo agrandan; fuera del lienzo se borra.
+                        // Sobre un texto o emoji: un dedo lo mueve, dos lo agrandan y giran; fuera del lienzo se borra.
                         var sticker = base.stickers[hit]
+                        var turn = sticker.angle // sin el imán, para que se pueda salir de la posición recta
                         do {
                             val event = awaitPointerEvent()
                             val pan = event.calculatePan()
+                            val rotation = event.calculateRotation()
+                            turn += rotation
                             sticker = sticker.copy(
+                                angle = if (rotation == 0f) sticker.angle else snapAngle(turn) % 360f,
                                 x = sticker.x + pan.x / scale, y = sticker.y + pan.y / scale,
                                 size = (sticker.size * event.calculateZoom()).coerceIn(50f, 700f),
                             )
@@ -169,7 +174,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
         }
         if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall)
         else if (drawing.stickers.isNotEmpty()) Text(
-            "Arrastra un texto o emoji para moverlo, agrándalo con dos dedos o sácalo del lienzo para borrarlo.",
+            "Arrastra un texto o emoji para moverlo, agrándalo o gíralo con dos dedos, o sácalo del lienzo para borrarlo.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

@@ -14,8 +14,22 @@ const val CANVAS_SIZE = 1080f
 
 data class Point(val x: Float, val y: Float)
 data class Line(val points: List<Point>, val color: Int, val width: Float, val eraser: Boolean = false)
-/** Texto o emoji centrado en (x, y), que se puede mover y agrandar. */
-data class Sticker(val text: String, val x: Float, val y: Float, val size: Float, val color: Int)
+/** Texto o emoji centrado en (x, y), que se puede mover, agrandar y girar ([angle] en grados). */
+data class Sticker(val text: String, val x: Float, val y: Float, val size: Float, val color: Int, val angle: Float = 0f)
+
+/** (x, y) visto desde un objeto centrado en (cx, cy) y girado [angle] grados: deshace el giro. */
+fun unrotate(x: Float, y: Float, cx: Float, cy: Float, angle: Float): Point {
+    val rad = Math.toRadians(-angle.toDouble())
+    val cos = kotlin.math.cos(rad).toFloat()
+    val sin = kotlin.math.sin(rad).toFloat()
+    return Point(cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos)
+}
+
+/** Cerca de un ángulo recto se queda recto, para poder enderezar sin pulso de cirujano. */
+fun snapAngle(angle: Float, margin: Float = 5f): Float {
+    val straight = Math.round(angle / 90f) * 90f
+    return if (kotlin.math.abs(angle - straight) <= margin) straight else angle
+}
 
 data class Drawing(
     val background: Int = -1, // blanco
@@ -36,7 +50,8 @@ data class Drawing(
             val s = stickers[it]
             paint.textSize = s.size
             val halfWidth = maxOf(paint.measureText(s.text), s.size) / 2
-            x in (s.x - halfWidth)..(s.x + halfWidth) && y in (s.y - s.size * 0.7f)..(s.y + s.size * 0.7f)
+            val p = unrotate(x, y, s.x, s.y, s.angle)
+            p.x in (s.x - halfWidth)..(s.x + halfWidth) && p.y in (s.y - s.size * 0.7f)..(s.y + s.size * 0.7f)
         }
     }
 
@@ -70,7 +85,10 @@ data class Drawing(
         for (s in stickers) {
             text.color = s.color
             text.textSize = s.size
+            canvas.save()
+            canvas.rotate(s.angle, s.x, s.y)
             canvas.drawText(s.text, s.x, s.y - (text.ascent() + text.descent()) / 2, text)
+            canvas.restore()
         }
     }
 }

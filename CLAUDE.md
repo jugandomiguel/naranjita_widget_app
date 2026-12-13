@@ -73,7 +73,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.5.0**; `main` al día. Las tres etapas del plan
+Publicada la **0.5.1**; `main` al día. Las tres etapas del plan
 `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md` están hechas.
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
@@ -83,13 +83,12 @@ Publicada la **0.5.0**; `main` al día. Las tres etapas del plan
       reproducible desde Foto y arreglo del widget que no se refrescaba (Miguel actualizó; widget sin probar)
 - [x] 0.4.0 menú abajo y dibujos tipo Noteit
 - [x] 0.5.0 menú flotante con botón ＋ y tema naranja
+- [x] 0.5.1 girar textos y emojis en los dibujos
 
 ## Siguiente
 
-La 0.5.0 (menú flotante, ＋ para enviar, tema naranja) está publicada: falta que Miguel la pruebe en su
-teléfono. Enviar desde el menú ＋ no se ha probado.
-
-No hay etapa en curso: esperar a que Miguel pruebe la 0.4.0 en su teléfono y diga qué falla o qué quiere.
+La 0.5.1 (girar textos y emojis con dos dedos) está publicada: falta que Miguel la pruebe en su teléfono.
+La 0.5.0 quedó confirmada.
 
 Por confirmar en el teléfono real:
 - (Confirmado) Miguel actualizó a la 0.4.0 y la barra de carga funciona.
