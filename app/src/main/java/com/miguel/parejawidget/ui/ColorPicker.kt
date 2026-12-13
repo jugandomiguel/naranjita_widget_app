@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,10 +28,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.miguel.parejawidget.R
+import com.miguel.parejawidget.data.parseHex
+import com.miguel.parejawidget.data.toHex
 
-private val PALETTE = listOf(
+val PALETTE = listOf(
     // Básicos y grises
     0xFF000000, 0xFF424242, 0xFF757575, 0xFFBDBDBD, 0xFFFFFFFF, 0xFF795548, 0xFF4E342E, 0xFF1A237E,
     // Vivos
@@ -53,7 +57,7 @@ fun ColorDot(color: Int, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToolButton(@DrawableRes icon: Int, label: String, active: Boolean, onClick: () -> Unit) {
+fun ToolButton(@DrawableRes icon: Int, label: String, active: Boolean, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick,
         colors = if (active) IconButtonDefaults.filledIconButtonColors() else IconButtonDefaults.filledTonalIconButtonColors(),
@@ -86,7 +90,11 @@ fun ColorSheet(initial: Int, translucent: Boolean, onDismiss: () -> Unit, onPick
     var value by remember { mutableFloatStateOf(start[2]) }
     var alpha by remember { mutableFloatStateOf(if (translucent) android.graphics.Color.alpha(initial) / 255f else 1f) }
     fun hsv(a: Float, s: Float = saturation, v: Float = value) = HSVToColor((a * 255).toInt(), floatArrayOf(hue, s, v))
-    val current = hsv(alpha)
+    // El color exacto (el de partida o el escrito): pasando por tono y saturación podría variar en una unidad.
+    var exact by remember { mutableStateOf<Int?>(initial) }
+    var typed by remember { mutableStateOf<String?>(null) } // lo que se está escribiendo en el código
+    val current = exact?.let { (it and 0xFFFFFF) or ((alpha * 255).toInt() shl 24) } ?: hsv(alpha)
+    fun dragged() { exact = null; typed = null }
 
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -104,15 +112,28 @@ fun ColorSheet(initial: Int, translucent: Boolean, onDismiss: () -> Unit, onPick
                     Brush.horizontalGradient(listOf(Color.White, Color(hsv(1f, 1f, 1f)))),
                     Brush.verticalGradient(listOf(Color.Transparent, Color.Black)),
                 ),
-            ) { x, y -> saturation = x; value = 1 - y }
+            ) { x, y -> saturation = x; value = 1 - y; dragged() }
             Track(
                 Modifier.height(28.dp), hue / 360f, 0.5f,
                 listOf(Brush.horizontalGradient((0..6).map { Color(HSVToColor(floatArrayOf(it * 60f, 1f, 1f))) })),
-            ) { x, _ -> hue = x * 360f }
+            ) { x, _ -> hue = x * 360f; dragged() }
             if (translucent) Track(
                 Modifier.height(28.dp), alpha, 0.5f,
                 listOf(Brush.horizontalGradient(listOf(Color(hsv(0f)), Color(hsv(1f))))),
             ) { x, _ -> alpha = x.coerceAtLeast(0.1f) } // del todo transparente no pintaría nada
+            OutlinedTextField(
+                typed ?: toHex(current),
+                { text ->
+                    typed = text.removePrefix("#").filter { it.digitToIntOrNull(16) != null }.take(6).uppercase()
+                    parseHex(typed.orEmpty())?.let { color ->
+                        val hsvOf = FloatArray(3).also { colorToHSV(color, it) }
+                        hue = hsvOf[0]; saturation = hsvOf[1]; value = hsvOf[2]
+                        exact = color
+                    }
+                },
+                label = { Text("Código hex") }, prefix = { Text("#") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColorDot(current, true) { onPick(current) }
                 if (translucent) Text("Opacidad ${(alpha * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)

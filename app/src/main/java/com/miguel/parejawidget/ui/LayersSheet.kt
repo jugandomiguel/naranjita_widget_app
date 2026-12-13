@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.miguel.parejawidget.R
 import com.miguel.parejawidget.data.*
@@ -36,13 +37,13 @@ fun LayersSheet(drawing: Drawing, onDismiss: () -> Unit, onChange: (Drawing) -> 
                     layer !is Sticker -> "Trazos"
                     layer.isPhoto -> "Foto"
                     layer.image != null -> "Sticker"
-                    else -> "«${layer.text}»"
+                    else -> "«${layer.text.replace('\n', ' ')}»"
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // La capa sola sobre el color del fondo y en su sitio del lienzo.
                     val thumb = remember(layer, drawing.background) { drawing.thumbnail(layer).asImageBitmap() }
                     Image(thumb, null, Modifier.size(56.dp).border(1.dp, Color.LightGray))
-                    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1)
+                    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     LayerButton(R.drawable.ic_up, "Subir", index < drawing.layers.lastIndex) { onChange(drawing.moved(index, 1)) }
                     LayerButton(R.drawable.ic_down, "Bajar", index > 0) { onChange(drawing.moved(index, -1)) }
                     LayerButton(R.drawable.ic_delete, "Borrar capa", true) { onChange(drawing.withLayer(index, null)) }

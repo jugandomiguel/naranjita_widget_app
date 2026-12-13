@@ -119,6 +119,8 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     var viewport by remember { mutableStateOf(fitted) }
     var selected by remember { mutableStateOf<Int?>(null) } // la foto con el menú abierto
     var cropping by remember { mutableStateOf<Int?>(null) }
+    var editing by remember { mutableStateOf<Int?>(null) } // el texto que se está cambiando
+    var lastText by remember { mutableStateOf(Sticker("", 0f, 0f, 110f)) } // para repetir fuente y adorno
     var zooming by remember { mutableStateOf(false) }
     val caches = remember { mutableMapOf<Int, StrokeCache>() } // una por capa de trazos
     val haptics = LocalHapticFeedback.current
@@ -225,8 +227,11 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                             if (hit != null && staysStill(down)) {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 preview = null
-                                if (manipulate(base, hit, scale) { preview = it } && (base.layers[hit] as Sticker).isPhoto) {
-                                    selected = hit
+                                if (manipulate(base, hit, scale) { preview = it }) {
+                                    // Soltar sin mover: menú en las fotos, y en los textos se vuelven a escribir.
+                                    val sticker = base.layers[hit] as Sticker
+                                    if (sticker.isPhoto) selected = hit
+                                    else if (sticker.image == null) { editing = hit; dialog = Picker.TEXT }
                                 }
                                 preview = null
                                 return@awaitEachGesture
@@ -343,7 +348,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
             )
             FilterChip(eraser, { eraser = true; showBrushes = false }, { Text("Borrador") }, leadingIcon = { ToolIcon(R.drawable.ic_eraser) })
             Tool(R.drawable.ic_layers, "Capas") { selected = null; dialog = Picker.LAYERS }
-            Tool(R.drawable.ic_text, "Texto") { dialog = Picker.TEXT }
+            Tool(R.drawable.ic_text, "Texto") { editing = null; dialog = Picker.TEXT }
             Tool(R.drawable.ic_sticker, "Sticker") { dialog = Picker.STICKER }
             if (!asPhoto) Tool(R.drawable.ic_background, "Fondo") { dialog = Picker.BACKGROUND }
             Tool(R.drawable.ic_gallery, "Foto") { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
@@ -362,7 +367,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
         else if (picking) Text("Toca el lienzo o arrastra el dedo para tomar un color.", style = MaterialTheme.typography.bodySmall)
         else if (drawing.layers.any { it is Sticker }) Text(
             "Mantén pulsado para mover una foto, texto o sticker. Sin soltar, con dos dedos se agranda y gira; " +
-                "fuera del lienzo se borra.",
+                "fuera del lienzo se borra. Un texto se cambia manteniéndolo y soltando.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
@@ -378,18 +383,25 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     }
     when (dialog) {
         Picker.TEXT -> {
-            var text by remember { mutableStateOf("") }
-            AlertDialog(
-                onDismissRequest = { dialog = null },
-                title = { Text("Escribir") },
-                text = { OutlinedTextField(text, { text = it }, singleLine = true) },
-                confirmButton = {
-                    TextButton(enabled = text.isNotBlank(), onClick = {
-                        addSticker(Sticker(text.trim(), viewport.center.x, viewport.center.y, 110f, color or OPAQUE))
-                    }) { Text("Poner") }
-                },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
-            )
+            val old = editing?.let { drawing.layers.getOrNull(it) as? Sticker }
+            TextDialog(
+                old ?: lastText.copy(color = color or OPAQUE),
+                colors = (listOf((old?.color ?: color) or OPAQUE) + recent.map { it or OPAQUE } + PALETTE).distinct(),
+                onDismiss = { dialog = null },
+            ) { written ->
+                recent = addRecent(recent, written.color)
+                store.recentColors = recent
+                lastText = written.copy(text = "", x = 0f, y = 0f, size = 110f, angle = 0f)
+                val index = editing
+                if (old != null && index != null) {
+                    DrawSession.change(drawing.withLayer(index, written))
+                    dialog = null
+                } else {
+                    // Si no cabe a lo ancho, entra más pequeño.
+                    val fits = minOf(1f, drawing.width * 0.9f / textBox(written).first)
+                    addSticker(written.copy(x = viewport.center.x, y = viewport.center.y, size = written.size * fits))
+                }
+            }
         }
         Picker.STICKER -> AlertDialog(
             onDismissRequest = { dialog = null },

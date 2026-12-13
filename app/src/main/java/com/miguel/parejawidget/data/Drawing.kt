@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import kotlin.math.roundToInt
 
 /**
@@ -37,6 +38,10 @@ data class Sticker(
     val isPhoto: Boolean = false, // con esquinas redondeadas, recorte y menú
     val crop: Crop = Crop(), // solo fotos
     val flipped: Boolean = false,
+    // Solo textos: [typeface] es [font] ya cargada, como [image] en los stickers.
+    val font: TextFont = TextFont.NORMAL,
+    val typeface: Typeface? = null,
+    val decor: Decor = Decor.NONE,
 ) : Layer
 
 /** Ancho y alto en el lienzo de un sticker con imagen, contando su recorte. */
@@ -110,7 +115,7 @@ data class Drawing(
         val (halfWidth, halfHeight) = if (image != null) {
             imageSize(image).let { (w, h) -> w / 2 to h / 2 }
         } else {
-            maxOf(Paint().also { it.textSize = size }.measureText(text), size) / 2 to size * 0.7f
+            textBox(this).let { (w, h) -> maxOf(w, size) / 2 to maxOf(h, size * 1.4f) / 2 }
         }
         val p = unrotate(px, py, x, y, angle)
         return p.x in (x - halfWidth)..(x + halfWidth) && p.y in (y - halfHeight)..(y + halfHeight)
@@ -160,8 +165,7 @@ private fun Canvas.drawSticker(s: Sticker) {
     if (s.flipped) scale(-1f, 1f, s.x, s.y)
     val image = s.image
     if (image == null) {
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = s.color; textSize = s.size }
-        drawText(s.text, s.x, s.y - (text.ascent() + text.descent()) / 2, text)
+        drawLabel(s)
     } else {
         val (width, height) = s.imageSize(image)
         val box = RectF(s.x - width / 2, s.y - height / 2, s.x + width / 2, s.y + height / 2)

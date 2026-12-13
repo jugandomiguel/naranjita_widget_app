@@ -18,6 +18,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
+| `ui/TextDialog.kt`, `data/Text.kt` | Escribir y reeditar textos: fuentes (`res/font`, licencias en `assets/licencias`), color y adorno |
 | `ui/LayersSheet.kt` | Panel «Capas»: miniaturas, subir, bajar y borrar |
 | `ui/PhotoEdit.kt`, `data/Crop.kt` | Menú de la foto y recorte (rectángulo libre, no destruye la imagen) |
 | `data/Viewport.kt` | Zoom y desplazamiento del lienzo (solo pantalla) |
@@ -77,6 +78,13 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   (texto, sticker o foto con `isPhoto`). Lo nuevo va encima; el fondo queda siempre debajo. El borrador se añade a
   todas las capas de trazos y no toca lo demás. Fotos, textos y stickers se mueven con toque largo, para poder
   pintar encima deslizando. `StrokeCache` hay uno por capa de trazos (una imagen de pantalla cada uno).
+- Textos: `Sticker` sin imagen, con `font`, `typeface` y `decor` (ninguno, fondo, contorno, sombra, neón,
+  arcoíris, purpurina o brillos; uno a la vez, pintados en `drawLabel`, sin animación porque se envía un JPEG). Con
+  fondo, el color elegido es el de la etiqueta; las letras sobre fondo y el contorno salen en negro o blanco
+  (`contrast`), así que un contorno blanco no se ve sobre lienzo blanco. Un texto nuevo más ancho que el lienzo
+  entra reducido. Se reedita manteniendo pulsado y soltando. Fuentes OFL incluidas en el APK.
+- Color: `ColorSheet` (pinceles, fondo y textos) tiene paleta, selector libre y código hex `RRGGBB`; la opacidad va
+  aparte. El color escrito se usa tal cual, sin pasar por tono y saturación.
 - Foto o dibujo: cámara y galería abren el editor con la imagen de fondo y el lienzo toma su forma (lado largo
   1080). Sin retoques se envía el original; con retoques sale como **foto** (JPEG de hasta 2160 px). Solo lo que
   nace de un lienzo en blanco es **dibujo**, y «Dibujar encima» conserva el tipo de la imagen.
@@ -100,8 +108,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.12.0** (`main` y release al día), con el editor de capas. Sigue en «Pendiente» el editor de
-texto.
+Publicada la **0.13.0** (`main` y release al día), con el editor de texto. No queda ninguna función grande
+pendiente: ver «Pendiente».
 Recién publicada, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
 teléfono de su pareja no se sabe qué versión tiene.
 Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
@@ -133,7 +141,8 @@ ya se actualizó.
 De paso se arregló el trazo que podía salir cortado cuando la pantalla iba atrasada (no contaba el punto donde se
 levanta el dedo).
 
-Lo siguiente es el editor de texto (ver «Pendiente»).
+**Editor de texto**: publicado en la **0.13.0** (2026-12-13), con efectos, paleta y código hex. Miguel lo probó en
+«Naranjita Pruebas» y dijo que funciona. Después, lo de «Lo demás» y los fallos conocidos.
 
 La variante `pruebas` está en `main`; no requiere release.
 
@@ -164,15 +173,7 @@ Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 - [x] Editor de capas: ver «Siguiente» y «Decisiones».
 - [x] Unir foto/galería y dibujo: publicado en la **0.11.0** (2026-12-13; ver «Decisiones»). Miguel probó en
       «Naranjita Pruebas» y confirmó que funciona todo, widgets incluidos.
-- [ ] Editor de texto: elegir fuente y color (anotado el 2026-12-13, por diseñar).
-
-### Texto (por diseñar con Miguel antes de programar)
-
-- Hoy: un diálogo «Escribir» de una línea; `Sticker.text` toma el color del lápiz en ese momento (opaco), tamaño
-  110, y no se puede editar después. Pintado en `drawSticker`; el área de toque usa `measureText` con la fuente
-  por defecto (habrá que medir con la elegida).
-- Por preguntar: qué fuentes (las de Android o propias incluidas en el APK, con licencia libre), si se puede
-  reeditar un texto ya puesto, y si hay contorno, fondo o varias líneas.
+- [x] Editor de texto: ver «Siguiente» y «Decisiones».
 
 Lo demás:
 
