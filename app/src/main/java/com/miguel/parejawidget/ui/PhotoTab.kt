@@ -1,7 +1,10 @@
 package com.miguel.parejawidget.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +33,7 @@ import com.miguel.parejawidget.data.*
 import com.miguel.parejawidget.update.RemoteVersion
 import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.work.Scheduler
+import java.io.InputStream
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +51,27 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
     val shot = remember { File(ctx.cacheDir, "shots").apply { mkdirs() }.let { File(it, "shot.jpg") } }
     val uri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", shot) }
 
+    val videoShot = remember { File(shot.parentFile, "video.mp4") }
+    val videoUri = remember { FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", videoShot) }
+    var partnerVideo by remember { mutableStateOf(LocalFiles.partnerIsVideo(ctx)) }
+    fun refreshPartner() {
+        partner = LocalFiles.partnerThumb(ctx); partnerTs = LocalFiles.partnerTs(ctx); partnerVideo = LocalFiles.partnerIsVideo(ctx)
+    }
+    fun sendVideo(source: () -> InputStream, fromCamera: Boolean) {
+        scope.launch {
+            status = "Preparando el video…"
+            runCatching { withContext(Dispatchers.IO) { enqueueVideo(ctx, store, source, fromCamera) } }
+                .onSuccess { long ->
+                    status = if (long) "El video dura más de ${Videos.MAX_SECONDS} s: se envía solo el principio" else ""
+                    store.lastSentTs = System.currentTimeMillis()
+                }
+                .onFailure { status = "No se pudo leer ese video" }
+            if (fromCamera) videoShot.delete()
+        }
+    }
+    val recorder = rememberLauncherForActivityResult(remember { ShortVideo() }) { ok ->
+        if (ok) sendVideo({ videoShot.inputStream() }, fromCamera = true)
+    }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         if (!ok) return@rememberLauncherForActivityResult
         scope.launch {
@@ -56,7 +81,9 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
         if (picked == null) return@rememberLauncherForActivityResult
-        scope.launch {
+        if (ctx.contentResolver.getType(picked)?.startsWith("video/") == true) {
+            sendVideo({ checkNotNull(ctx.contentResolver.openInputStream(picked)) }, fromCamera = false)
+        } else scope.launch {
             runCatching { withContext(Dispatchers.IO) { enqueuePhoto(ctx, LocalFiles.readAsJpeg(ctx, picked)) } }
                 .onSuccess { status = ""; store.lastSentTs = System.currentTimeMillis() }
                 .onFailure { status = "No se pudo leer esa imagen" }
@@ -71,8 +98,8 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
             runCatching { Cloud.ensureAuth() }
             reg = Cloud.listenPhotos(ctx) { docs ->
                 scope.launch(Dispatchers.IO) {
-                    runCatching { Cloud.processPhotos(ctx, docs) }
-                    partner = LocalFiles.partnerThumb(ctx); partnerTs = LocalFiles.partnerTs(ctx)
+                    runCatching { Cloud.processPhotos(ctx, docs) { refreshPartner() } }
+                    refreshPartner()
                 }
             }
         }
@@ -88,13 +115,17 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
             if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de tu pareja 💌") }
             else Box(Modifier.fillMaxSize()) {
                 Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (partnerVideo) PlayBadge(72.dp, Modifier.align(Alignment.Center))
                 Text(ago(partnerTs), Modifier.align(Alignment.BottomStart).background(androidx.compose.ui.graphics.Color(0x99000000)).padding(8.dp),
                     color = androidx.compose.ui.graphics.Color.White)
             }
         }
-        Button(onClick = { camera.launch(uri) }, Modifier.fillMaxWidth()) { Text("📷 Tomar y enviar foto") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { camera.launch(uri) }, Modifier.weight(1f)) { Text("📷 Foto") }
+            Button(onClick = { recorder.launch(videoUri) }, Modifier.weight(1f)) { Text("🎥 Video") }
+        }
         OutlinedButton(
-            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             Modifier.fillMaxWidth(),
         ) { Text("🖼️ Enviar desde la galería") }
         SendStatus(store)
@@ -137,20 +168,54 @@ private fun enqueuePhoto(ctx: Context, bytes: ByteArray) {
     Scheduler.send(ctx, id, out.path)
 }
 
+/** La cámara del teléfono con límite de duración (algunas lo ignoran: igual se recorta al comprimir). */
+private class ShortVideo : ActivityResultContracts.CaptureVideo() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input).putExtra(MediaStore.EXTRA_DURATION_LIMIT, Videos.MAX_SECONDS)
+            .putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 1)
+}
+
+/**
+ * Copia el video al outbox (se comprime y sube en segundo plano). Si se grabó aquí y así está configurado,
+ * guarda el original; si no, la galería recibe la copia comprimida. Devuelve true si habrá recorte.
+ */
+private fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, fromCamera: Boolean): Boolean {
+    val id = UUID.randomUUID().toString()
+    val ts = System.currentTimeMillis()
+    val file = File(LocalFiles.outbox(ctx), "$id.video")
+    val poster: ByteArray
+    try {
+        source().use { i -> file.outputStream().use { i.copyTo(it) } }
+        poster = Videos.poster(file)
+    } catch (e: Exception) {
+        file.delete()
+        throw e
+    }
+    val keptOriginal = fromCamera && store.keepOriginalVideo &&
+        runCatching { LocalFiles.saveToGallery(ctx, file, "naranjita_enviada_$ts.mp4", true) }.isSuccess
+    if (!keptOriginal) store.setCopyTs(id, ts)
+    LocalFiles.saveSentThumb(ctx, poster)
+    val long = Videos.durationMs(file) > Videos.MAX_SECONDS * 1000 + 500
+    Scheduler.send(ctx, id, file.path)
+    return long
+}
+
 /** Qué pasó con la última foto propia: subiendo, pendiente, fallida o enviada. */
 @Composable
 private fun SendStatus(store: Store) {
     val ctx = LocalContext.current
     val works by remember { WorkManager.getInstance(ctx).getWorkInfosByTagFlow(Scheduler.SEND_TAG) }
         .collectAsState(initial = emptyList())
-    val pending = remember(works) { LocalFiles.outbox(ctx).listFiles().orEmpty() }
+    val pending = remember(works) {
+        LocalFiles.outbox(ctx).listFiles().orEmpty().filter { it.extension != "tmp" }.distinctBy { it.nameWithoutExtension }
+    }
     val thumb = remember(works) { LocalFiles.sentThumb(ctx) }
     val running = works.any { it.state == WorkInfo.State.RUNNING }
     val queued = works.any { it.state == WorkInfo.State.ENQUEUED }
     val text = when {
         pending.isEmpty() && store.lastDeliveredTs > 0 -> "Enviada ✓ ${ago(store.lastDeliveredTs)}"
         pending.isEmpty() -> return
-        running -> "Subiendo…"
+        running -> "Preparando y subiendo…"
         queued -> "Pendiente: se reintenta sola cuando haya conexión"
         else -> "No se pudo enviar"
     }

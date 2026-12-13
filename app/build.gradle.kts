@@ -20,8 +20,8 @@ android {
         applicationId = "com.miguel.parejawidget"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "0.2.0"
+        versionCode = 7
+        versionName = "0.3.0"
         // Repo de GitHub donde se publican los releases (owner/repo). Se rellena al crearlo.
         buildConfigField("String", "UPDATE_REPO", "\"jugandomiguel/naranjita_widget_app\"")
     }
@@ -66,5 +66,7 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.zxing)
     implementation(libs.exif)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
     testImplementation(libs.junit)
 }

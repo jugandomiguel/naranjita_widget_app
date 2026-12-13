@@ -76,11 +76,20 @@ private fun GalleryCell(p: GalleryPhoto, avatar: Bitmap?) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
     }
     Box(Modifier.aspectRatio(1f).clickable {
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, if (p.video) "video/mp4" else "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         runCatching { ctx.startActivity(view) }
     }) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
         Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+    }
+}
+
+/** Marca de video; el fondo oscuro la mantiene visible sobre imágenes claras. */
+@Composable
+fun PlayBadge(size: Dp, modifier: Modifier = Modifier) {
+    Box(modifier.size(size).clip(CircleShape).background(Color(0x99000000)), Alignment.Center) {
+        Text("▶", color = Color.White, style = MaterialTheme.typography.titleMedium)
     }
 }
 

@@ -35,18 +35,23 @@ object Crypto {
 object Chunker {
     const val CHUNK = 900 * 1024
 
+    fun count(size: Long): Int = maxOf(1L, (size + CHUNK - 1) / CHUNK).toInt()
+
+    /** Un trozo suelto, para no tener el archivo entero en memoria. */
+    fun encryptPart(key: ByteArray, photoId: String, i: Int, n: Int, part: ByteArray) = Crypto.encrypt(key, part, "$photoId:$i:$n")
+    fun decryptPart(key: ByteArray, photoId: String, i: Int, n: Int, blob: ByteArray) = Crypto.decrypt(key, blob, "$photoId:$i:$n")
+
     fun encrypt(key: ByteArray, photoId: String, data: ByteArray): List<ByteArray> {
-        val n = maxOf(1, (data.size + CHUNK - 1) / CHUNK)
+        val n = count(data.size.toLong())
         return (0 until n).map { i ->
-            val part = data.copyOfRange(i * CHUNK, minOf(data.size, (i + 1) * CHUNK))
-            Crypto.encrypt(key, part, "$photoId:$i:$n")
+            encryptPart(key, photoId, i, n, data.copyOfRange(i * CHUNK, minOf(data.size, (i + 1) * CHUNK)))
         }
     }
 
     /** Lanza excepción si falta, sobra, cambió de orden o fue alterado algún trozo. */
     fun decrypt(key: ByteArray, photoId: String, chunks: List<ByteArray>): ByteArray {
         val out = ByteArrayOutputStream()
-        chunks.forEachIndexed { i, c -> out.write(Crypto.decrypt(key, c, "$photoId:$i:${chunks.size}")) }
+        chunks.forEachIndexed { i, c -> out.write(decryptPart(key, photoId, i, chunks.size, c)) }
         return out.toByteArray()
     }
 }

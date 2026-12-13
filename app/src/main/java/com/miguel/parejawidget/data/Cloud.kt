@@ -8,6 +8,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 
 /** Todo lo que viaja a Firebase va cifrado de extremo a extremo con la clave del QR. */
 object Cloud {
@@ -39,25 +41,40 @@ object Cloud {
 
     // ---------- Fotos ----------
 
-    /** Sube la foto original en trozos cifrados y, al final, la "ficha" que avisa al otro teléfono. */
-    suspend fun sendPhoto(ctx: Context, file: File, photoId: String) {
+    private fun chunkName(i: Int) = i.toString().padStart(4, '0')
+    /** Los videos usan "parts" en vez de "n": así una versión anterior los ignora en lugar de estropearlos. */
+    private fun partsOf(d: DocumentSnapshot): Int? = (d.getLong("n") ?: d.getLong("parts"))?.toInt()
+
+    /**
+     * Sube el original en trozos cifrados y, al final, la "ficha" que avisa al otro teléfono.
+     * Si se corta, continúa desde el último trozo confirmado.
+     */
+    suspend fun send(ctx: Context, file: File, id: String, video: Boolean) {
         val s = Store(ctx); ensureAuth()
         val key = s.key!!
-        val bytes = file.readBytes()
-        val parts = Chunker.encrypt(key, photoId, bytes)
-        val photo = couple(s).collection("photos").document(photoId)
-        parts.withIndex().chunked(2).forEach { group ->
-            val batch = db.batch()
-            group.forEach { (i, p) ->
-                batch.set(photo.collection("chunks").document(i.toString().padStart(4, '0')), mapOf("i" to i, "data" to Blob.fromBytes(p)))
+        val size = file.length()
+        val n = Chunker.count(size)
+        val doc = couple(s).collection("photos").document(id)
+        RandomAccessFile(file, "r").use { f ->
+            for (group in (s.uploaded(id) until n).chunked(2)) {
+                val batch = db.batch()
+                for (i in group) {
+                    val part = ByteArray(minOf(Chunker.CHUNK.toLong(), size - i.toLong() * Chunker.CHUNK).toInt())
+                    f.seek(i.toLong() * Chunker.CHUNK); f.readFully(part)
+                    val enc = Chunker.encryptPart(key, id, i, n, part)
+                    batch.set(doc.collection("chunks").document(chunkName(i)), mapOf("i" to i, "data" to Blob.fromBytes(enc)))
+                }
+                batch.commit().await()
+                s.setUploaded(id, group.last() + 1)
             }
-            batch.commit().await()
         }
-        val thumb = Crypto.encrypt(key, LocalFiles.makeThumb(bytes), "thumb:$photoId")
-        photo.set(
-            mapOf("sender" to s.deviceId, "ts" to System.currentTimeMillis(), "n" to parts.size,
-                "size" to bytes.size, "thumb" to Blob.fromBytes(thumb)),
-        ).await()
+        val poster = if (video) Videos.poster(file) else file.readBytes()
+        val thumb = Crypto.encrypt(key, LocalFiles.makeThumb(poster), "thumb:$id")
+        val data = mutableMapOf<String, Any>(
+            "sender" to s.deviceId, "ts" to System.currentTimeMillis(), "size" to size, "thumb" to Blob.fromBytes(thumb),
+        )
+        if (video) { data["kind"] = "video"; data["parts"] = n } else data["n"] = n
+        doc.set(data).await()
     }
 
     suspend fun fetchNewPhotos(ctx: Context): Int {
@@ -67,39 +84,56 @@ object Cloud {
     }
 
     /**
-     * Miniatura primero (actualiza el widget ya), luego el original a la galería. Lo descargado se borra
-     * de Firestore: es un buzón, así las fotos anteriores pendientes entran en la siguiente consulta.
+     * Miniaturas primero (el widget cambia ya), luego los originales a la galería. Lo descargado se borra
+     * de Firestore: es un buzón, así lo anterior pendiente entra en la siguiente consulta.
      */
-    suspend fun processPhotos(ctx: Context, docs: List<DocumentSnapshot>): Int = photoLock.withLock {
+    suspend fun processPhotos(ctx: Context, docs: List<DocumentSnapshot>, onThumb: () -> Unit = {}): Int {
         val s = Store(ctx); val key = s.key ?: return 0
-        var got = 0
-        for (d in docs.sortedBy { it.getLong("ts") ?: 0 }) {
-            if (d.getString("sender") == s.deviceId || s.isProcessed(d.id)) continue
-            val ts = d.getLong("ts") ?: continue
-            val n = d.getLong("n")?.toInt() ?: continue
-            runCatching {
-                val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
-                if (ts >= LocalFiles.partnerTs(ctx)) { // una atrasada no debe tapar a la más nueva
-                    LocalFiles.savePartnerThumb(ctx, thumb, ts)
-                    PhotoWidget().updateAll(ctx)
-                }
+        val fresh = docs.filter {
+            it.getString("sender") != s.deviceId && !s.isProcessed(it.id) && it.getLong("ts") != null && partsOf(it) != null
+        }.sortedBy { it.getLong("ts") }
+        for (d in fresh) runCatching {
+            val ts = d.getLong("ts")!!
+            val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
+            if (ts >= LocalFiles.partnerTs(ctx)) { // una atrasada no debe tapar a la más nueva
+                LocalFiles.savePartnerThumb(ctx, thumb, ts, d.getString("kind") == "video")
+                PhotoWidget().updateAll(ctx)
+                onThumb()
             }
-            val chunks = d.reference.collection("chunks").orderBy("i").get().await()
-            if (chunks.size() != n) continue // todavía subiendo o incompleta
-            val full = runCatching {
-                Chunker.decrypt(key, d.id, chunks.documents.map { it.getBlob("data")!!.toBytes() })
-            }.getOrNull()
-            if (full == null) { s.markProcessed(d.id); continue } // alterada: no se reintenta en bucle
-            // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
-            if (runCatching { LocalFiles.saveToGallery(ctx, full, "naranjita_recibida_$ts.jpg") }.isFailure) continue
-            s.markProcessed(d.id)
-            db.batch().also { b ->
-                chunks.documents.forEach { b.delete(it.reference) }
-                b.delete(d.reference)
-            }.commit().await()
-            got++
         }
-        got
+        return photoLock.withLock { fresh.count { !s.isProcessed(it.id) && download(ctx, s, key, it) } }
+    }
+
+    /** Baja los trozos que falten (se conservan en caché si se corta), arma el archivo y lo guarda. */
+    private suspend fun download(ctx: Context, s: Store, key: ByteArray, d: DocumentSnapshot): Boolean {
+        val n = partsOf(d)!!; val ts = d.getLong("ts")!!
+        val video = d.getString("kind") == "video"
+        val refs = (0 until n).map { d.reference.collection("chunks").document(chunkName(it)) }
+        val dir = File(ctx.cacheDir, "incoming/${d.id}")
+        refs.forEachIndexed { i, ref ->
+            val part = File(dir, "$i")
+            if (part.exists()) return@forEachIndexed
+            val bytes = ref.get(Source.SERVER).await().getBlob("data")?.toBytes() ?: return false // incompleta
+            dir.mkdirs() // solo si de verdad hay algo que guardar
+            File(dir, "$i.tmp").apply { writeBytes(bytes) }.renameTo(part)
+        }
+        val full = File(dir, "full")
+        val intact = runCatching {
+            full.outputStream().use { out ->
+                for (i in 0 until n) out.write(Chunker.decryptPart(key, d.id, i, n, File(dir, "$i").readBytes()))
+            }
+        }.onFailure { if (it is java.io.IOException) return false }.isSuccess
+        if (!intact) { s.markProcessed(d.id); dir.deleteRecursively(); return false } // alterada: no se reintenta en bucle
+        // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
+        val name = "naranjita_recibida_$ts" + if (video) ".mp4" else ".jpg"
+        if (runCatching { LocalFiles.saveToGallery(ctx, full, name, video) }.isFailure) return false
+        s.markProcessed(d.id)
+        db.batch().also { b ->
+            refs.forEach { b.delete(it) }
+            b.delete(d.reference)
+        }.commit().await()
+        dir.deleteRecursively()
+        return true
     }
 
     /** Escucha en vivo mientras la app está abierta (solo cobra lecturas de fichas nuevas). */

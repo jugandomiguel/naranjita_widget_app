@@ -36,6 +36,15 @@ class CryptoTest {
         assertThrows(Exception::class.java) { Chunker.decrypt(key, "p2", parts) }
     }
 
+    @Test fun partsOneByOneMatchWholeFile() {
+        val data = ByteArray(2 * Chunker.CHUNK + 5).also { Random(2).nextBytes(it) }
+        val n = Chunker.count(data.size.toLong())
+        assertEquals(3, n); assertEquals(1, Chunker.count(0))
+        val parts = Chunker.encrypt(key, "p1", data)
+        assertArrayEquals(data.copyOfRange(2 * Chunker.CHUNK, data.size), Chunker.decryptPart(key, "p1", 2, n, parts[2]))
+        assertThrows(Exception::class.java) { Chunker.decryptPart(key, "p1", 1, n, parts[2]) }
+    }
+
     @Test fun pairingCode() {
         val id = PairingCode.newCoupleId()
         val (i, k) = PairingCode.decode(PairingCode.encode(id, key))!!

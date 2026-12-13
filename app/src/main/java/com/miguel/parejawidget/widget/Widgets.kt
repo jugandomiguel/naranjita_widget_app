@@ -37,6 +37,7 @@ class PhotoWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val bmp = LocalFiles.partnerThumb(context)
         val ts = LocalFiles.partnerTs(context)
+        val video = LocalFiles.partnerIsVideo(context)
         provideContent {
             Box(
                 GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFE91E63)))
@@ -45,6 +46,12 @@ class PhotoWidget : GlanceAppWidget() {
             ) {
                 if (bmp != null) {
                     Image(ImageProvider(bmp), null, GlanceModifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    if (video) Box(GlanceModifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            "▶", GlanceModifier.cornerRadius(24.dp).background(ColorProvider(Color(0x99000000))).padding(horizontal = 14.dp, vertical = 6.dp),
+                            style = TextStyle(color = ColorProvider(Color.White), fontSize = 24.sp),
+                        )
+                    }
                     Text(
                         ago(ts), GlanceModifier.fillMaxWidth().background(ColorProvider(Color(0x99000000))).padding(6.dp),
                         style = TextStyle(color = ColorProvider(Color.White), fontSize = 12.sp, fontWeight = FontWeight.Medium),

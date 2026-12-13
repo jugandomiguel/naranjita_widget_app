@@ -1,6 +1,7 @@
 package com.miguel.parejawidget.work
 
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.util.Log
 import androidx.glance.appwidget.updateAll
 import androidx.work.*
@@ -8,6 +9,8 @@ import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.Notifier
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.Cloud
+import com.miguel.parejawidget.data.LocalFiles
+import com.miguel.parejawidget.data.Videos
 import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.widget.NotesWidget
 import com.miguel.parejawidget.widget.PhotoWidget
@@ -46,20 +49,48 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 
 class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
-        val file = File(inputData.getString("path") ?: return Result.failure())
+        val input = File(inputData.getString("path") ?: return Result.failure())
         val id = inputData.getString("id") ?: return Result.failure()
-        if (!file.exists()) return Result.success()
+        val video = input.extension != "jpg"
+        val s = Store(applicationContext)
         return try {
-            Cloud.sendPhoto(applicationContext, file, id)
-            Store(applicationContext).lastDeliveredTs = System.currentTimeMillis()
-            file.delete(); Result.success()
+            // Sin primer plano Android corta los trabajos largos; si no lo permite ahora, se intenta igual.
+            if (video) runCatching { setForeground(foreground()) }
+            val file = if (video) prepareVideo(s, input.parentFile!!, id) else input
+            if (file == null || !file.exists()) return Result.success()
+            Cloud.send(applicationContext, file, id, video)
+            s.lastDeliveredTs = System.currentTimeMillis()
+            file.delete(); s.forgetSend(id); Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("Naranjita", "Falló el envío de la foto (intento ${runAttemptCount + 1})", e)
+            Log.w("Naranjita", "Falló el envío (intento ${runAttemptCount + 1})", e)
             if (runAttemptCount < 8) Result.retry() else Result.failure()
         }
     }
+
+    /** Comprime una sola vez: los reintentos reutilizan el mismo MP4 para reanudar la subida. */
+    private suspend fun prepareVideo(s: Store, dir: File, id: String): File? {
+        val source = File(dir, "$id.video")
+        val out = File(dir, "$id.mp4")
+        if (!out.exists()) {
+            if (!source.exists()) return null
+            val tmp = File(dir, "$id.tmp")
+            tmp.delete()
+            Videos.compress(applicationContext, source, tmp)
+            check(tmp.renameTo(out)) { "no se pudo guardar el video comprimido" }
+            s.setUploaded(id, 0)
+        }
+        source.delete()
+        val ts = s.copyTs(id)
+        if (ts > 0 && runCatching { LocalFiles.saveToGallery(applicationContext, out, "naranjita_enviada_$ts.mp4", true) }.isSuccess) {
+            s.setCopyTs(id, 0)
+        }
+        return out
+    }
+
+    private fun foreground() =
+        ForegroundInfo(3, Notifier.sending(applicationContext), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 }
 
 class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {

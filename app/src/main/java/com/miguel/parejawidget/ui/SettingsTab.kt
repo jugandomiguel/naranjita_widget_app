@@ -28,6 +28,14 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Uni
     var hours by remember { mutableIntStateOf(store.reminderHours) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ProfilePhoto(store, onAvatarChanged)
+        var keep by remember { mutableStateOf(store.keepOriginalVideo) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Guardar el video original", style = MaterialTheme.typography.titleSmall)
+                Text("Al grabar desde la app. Apagado, solo se guarda la copia ligera que se envía.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(keep, { keep = it; store.keepOriginalVideo = it })
+        }
         Text("Recordatorio de foto (entre 9:00 y 21:00)", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(0 to "No", 2 to "2 h", 4 to "4 h", 8 to "8 h").forEach { (h, label) ->

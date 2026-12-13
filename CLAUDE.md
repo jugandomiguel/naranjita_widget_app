@@ -17,6 +17,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
 | `ui/HomeScreen.kt` | Pestañas y escucha de fotos de perfil |
 | `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
+| `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
 | `data/Dates.kt` | Fecha desde el nombre de archivo y encabezados de la galería |
 | `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, notas |
 | `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`), caché de notas |
@@ -47,6 +48,11 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   lleva una miniatura cifrada. El receptor guarda el original y borra trozos y ficha: Firestore es solo un buzón.
   Si falla el guardado, la foto queda pendiente; si falla el descifrado, se marca y no se reintenta.
 - La consulta trae las 30 fichas más recientes; una foto atrasada no sustituye a la más nueva en el widget.
+- Videos: mismo buzón con `kind=video` y `parts` en vez de `n` (las versiones < 0.3.0 los ignoran). Outbox:
+  `<id>.video` (sin comprimir) → `<id>.mp4`; subida y descarga se reanudan. El original se guarda en
+  `Movies/Naranjita` salvo que se apague en Ajustes (entonces queda la copia de 720p).
+- Para probar la recepción solo con el emulador: cambiar temporalmente `device` en `shared_prefs/pw.xml` (run-as)
+  y restaurarlo.
 - Historial: vive en cada teléfono (`Pictures/Naranjita`, `naranjita_enviada_*` / `naranjita_recibida_*`).
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
 - Sin push: con la app abierta llega al instante; cerrada, el widget se refresca cada ~15 min o más
@@ -66,11 +72,12 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 - [x] 0.2.0 (enviar desde la galería, fotos de perfil, galería por fechas): publicada; reglas actualizadas en la consola
 
+- [x] 0.3.0 videos publicada (falta que Miguel la confirme en el teléfono)
+
 ## Pendiente
 
 Plan aprobado: `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md`.
 
-- [ ] 0.3.0 videos (720p, 30 s; el original se queda en el emisor, opción apagable)
 - [ ] 0.4.0 dibujos tipo Noteit (reemplazan las notas de texto)
 
 - [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina

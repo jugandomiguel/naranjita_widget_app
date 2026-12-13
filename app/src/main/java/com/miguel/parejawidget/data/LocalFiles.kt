@@ -16,6 +16,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 
 data class Note(val id: String, val text: String, val color: Int, val ts: Long)
 
@@ -26,15 +27,17 @@ fun ago(ts: Long): String {
     return when { m < 1 -> "ahora"; m < 60 -> "hace $m min"; m < 1440 -> "hace ${m / 60} h"; else -> "hace ${m / 1440} d" }
 }
 
-data class GalleryPhoto(val uri: Uri, val sent: Boolean, val ts: Long)
+data class GalleryPhoto(val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean)
 
 object LocalFiles {
     private fun dir(ctx: Context) = File(ctx.filesDir, "partner").apply { mkdirs() }
 
-    fun savePartnerThumb(ctx: Context, jpeg: ByteArray, ts: Long) {
+    fun savePartnerThumb(ctx: Context, jpeg: ByteArray, ts: Long, video: Boolean) {
         File(dir(ctx), "latest.jpg").writeBytes(jpeg)
         File(dir(ctx), "latest.ts").writeText(ts.toString())
+        File(dir(ctx), "latest.video").let { if (video) it.createNewFile() else it.delete() }
     }
+    fun partnerIsVideo(ctx: Context) = File(dir(ctx), "latest.video").exists()
     fun partnerThumb(ctx: Context): Bitmap? =
         File(dir(ctx), "latest.jpg").takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
     fun partnerTs(ctx: Context): Long = File(dir(ctx), "latest.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
@@ -47,36 +50,55 @@ object LocalFiles {
     fun sentThumb(ctx: Context): Bitmap? =
         sentFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 
-    /** Guarda el original en Imágenes/Naranjita (sin permisos: Android 10+). */
-    fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) {
+    /** Guarda en Imágenes/Naranjita o Películas/Naranjita (sin permisos: Android 10+). */
+    fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false) { it.write(bytes) }
+
+    fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) =
+        insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } }
+
+    private fun collection(video: Boolean) =
+        if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+
+    private fun insert(ctx: Context, name: String, video: Boolean, write: (OutputStream) -> Unit) {
         val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name)
-            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Naranjita")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, if (video) "Movies/Naranjita" else "Pictures/Naranjita")
+            put(MediaStore.MediaColumns.IS_PENDING, 1) // no se ve a medio escribir
         }
-        val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("no se pudo crear la imagen")
-        checkNotNull(ctx.contentResolver.openOutputStream(uri)) { "no se pudo escribir la imagen" }.use { it.write(bytes) }
+        val uri = ctx.contentResolver.insert(collection(video), values) ?: error("no se pudo crear el archivo")
+        try {
+            checkNotNull(ctx.contentResolver.openOutputStream(uri)) { "no se pudo escribir el archivo" }.use(write)
+        } catch (e: Exception) {
+            ctx.contentResolver.delete(uri, null, null)
+            throw e
+        }
+        ctx.contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
     }
 
-    /** Fotos de Imágenes/Naranjita, de la más nueva a la más vieja. Sin permisos solo se ven las creadas por la app. */
-    fun gallery(ctx: Context): List<GalleryPhoto> = buildList {
+    /** Fotos y videos de Naranjita, de lo más nuevo a lo más viejo. Sin permisos solo se ve lo creado por la app. */
+    fun gallery(ctx: Context): List<GalleryPhoto> =
+        (media(ctx, false, "Pictures/Naranjita/") + media(ctx, true, "Movies/Naranjita/")).sortedByDescending { it.ts }
+
+    private fun media(ctx: Context, video: Boolean, path: String): List<GalleryPhoto> = buildList {
         ctx.contentResolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED),
-            "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf("Pictures/Naranjita/"), null,
+            collection(video),
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path), null,
         )?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1).orEmpty()
                 add(
                     GalleryPhoto(
-                        ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
+                        ContentUris.withAppendedId(collection(video), c.getLong(0)),
                         sent = name.startsWith("naranjita_enviada_"),
                         ts = tsFromName(name) ?: (c.getLong(2) * 1000),
+                        video = video,
                     ),
                 )
             }
         }
-    }.sortedByDescending { it.ts }
+    }
 
     // ---------- Fotos de perfil ----------
 

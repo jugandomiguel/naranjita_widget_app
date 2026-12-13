@@ -46,6 +46,16 @@ class Store(ctx: Context) {
         p.edit().putStringSet("done", s).apply()
     }
 
+    var keepOriginalVideo: Boolean
+        get() = p.getBoolean("keepOriginal", true)
+        set(v) = p.edit().putBoolean("keepOriginal", v).apply()
+    /** Trozos ya subidos de un envío, para reanudarlo. */
+    fun uploaded(id: String) = p.getInt("up:$id", 0)
+    fun setUploaded(id: String, n: Int) = p.edit().putInt("up:$id", n).apply()
+    /** Momento del envío de un video cuya copia comprimida hay que guardar en la galería (0 = no). */
+    fun copyTs(id: String) = p.getLong("copy:$id", 0)
+    fun setCopyTs(id: String, ts: Long) = p.edit().putLong("copy:$id", ts).apply()
+    fun forgetSend(id: String) = p.edit().remove("up:$id").remove("copy:$id").apply()
     var avatarUploaded: Boolean
         get() = p.getBoolean("avatarUp", true)
         set(v) = p.edit().putBoolean("avatarUp", v).apply()
