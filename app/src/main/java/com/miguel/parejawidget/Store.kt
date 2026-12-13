@@ -94,6 +94,11 @@ class Store(ctx: Context) {
         p.edit().putStringSet("told", s).apply()
     }
 
+    /** Últimos colores usados al dibujar, el más reciente primero. */
+    var recentColors: List<Int>
+        get() = p.getString("colors", "")!!.split(',').mapNotNull { it.toIntOrNull() }
+        set(v) = p.edit().putString("colors", v.joinToString(",")).apply()
+
     var remindFrom: Int
         get() = p.getInt("remindFrom", 9)
         set(v) = p.edit().putInt("remindFrom", v).apply()

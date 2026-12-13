@@ -17,6 +17,11 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
+| `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
+| `ui/PhotoEdit.kt`, `data/Crop.kt` | Menú de la foto y recorte (rectángulo libre, no destruye la imagen) |
+| `data/Viewport.kt` | Zoom y desplazamiento del lienzo (solo pantalla) |
+| `ui/ColorPicker.kt`, `data/Colors.kt` | Paleta, selector libre, fila de recientes |
+| `data/Brushes.kt`, `data/Geometry.kt`, `ui/StrokeCache.kt` | Estilos de lápiz; caché de los trazos terminados (solo pantalla) |
 | `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
 | `ui/Theme.kt` | Naranja sobre crema o índigo oscuro, formas redondeadas; `themeMode` (Sistema/Claro/Oscuro) |
 | `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
@@ -67,6 +72,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
 - Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
   Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas` y no cambian el widget de foto.
+- En el lienzo, las fotos son `Sticker` con `isPhoto` y se pintan debajo de los trazos (se agarran con toque
+  largo); textos y stickers van encima. «Dibujar encima» desde Notas sigue usando la foto como fondo.
 - Las notas de texto se quitaron en la 0.4.0; sus datos siguen en Firestore (`notes`), sin interfaz.
 - Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshPhotoWidget`/`refreshDrawingWidget`,
   nunca con `updateAll` a secas (la composición de Glance sigue viva y se queda con lo viejo).
@@ -101,14 +108,24 @@ Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781
 
 ## Siguiente
 
+**Mejoras del modo de dibujo**, publicadas juntas en la **0.10.0** (2026-12-13; plan:
+`~/.claude/plans/quiero-un-plan-de-jaunty-wall-of-b49202d4-702e-4e3a-a8c0-ddfba8b0c126.md`):
+
+- [x] Zoom y colores (probados por Miguel).
+- [x] Lápices; foto como sticker movible (toque largo), iconos y 20 stickers propios, y menú de la foto (recortar,
+      voltear, duplicar, al frente, borrar). Probado en el emulador; Miguel pidió publicar.
+      Por mirar en el teléfono: spray tenue, tirones con muchos trazos, y un primer trazo que en el emulador
+      salió cortado una vez justo después de poner una foto.
+
+Miguel vio que los dibujos llegan a «Notas» y no a la pestaña Foto («la casita»). Es así por diseño y se le explicó;
+se le ofreció cambiarlo y no lo ha pedido.
+
 La variante `pruebas` está en `main`; no requiere release.
 
-**Prueba a medias (2026-12-13, 20:35):** «Naranjita Pruebas» ya está instalada en el teléfono y emparejada con el
-emulador. La primera foto llegó al instante con la app abierta. La segunda se envió con la app en segundo plano
-para comprobar el **aviso al recibir**: falta ver si salió (`run-as com.miguel.parejawidget.pruebas cat
-files/partner/latest.ts` distinto de `1797190443929` = ya la recogió).
-
-Sin probar de la 0.6.0: «Descargar ya» y, hasta cerrar lo anterior, el aviso al recibir.
+**Aviso al recibir: confirmado** (2026-12-13, teléfono de Miguel): con «Naranjita Pruebas» en segundo plano, el dibujo
+se recogió solo en ~3 min y salió «Tu pareja te mandó un dibujo 🎨». En XOS (Infinix) `dumpsys jobscheduler` puede no
+listar los trabajos porque su congelador «Hiber» los retiene; aun así se ejecutan. Con el `SyncWorker` puede tardar
+15 min o más. Sin probar «Descargar ya».
 
 Fallos conocidos, sin arreglar:
 - Desvincular borra también la foto de perfil propia (`LocalFiles.clearAvatars`).
@@ -152,4 +169,7 @@ la barra de la foto de perfil.
   EV_ABS:ABS_MT_TRACKING_ID:10 EV_ABS:ABS_MT_POSITION_X:<x*32767/1080> EV_ABS:ABS_MT_POSITION_Y:<y*32767/2400>
   EV_ABS:ABS_MT_PRESSURE:200 EV_SYN:0:0` (otro `SLOT` para el segundo dedo; `TRACKING_ID:-1` lo levanta).
   `sendevent` por shell da «Permission denied».
+- Para manejar el editor en el emulador: buscar los botones con `uiautomator dump` por `text`/`content-desc` (las
+  etiquetas con emoji no salen; ir por coordenadas) y esperar ~2 s antes de capturar. El envío de un dibujo desde
+  ahí queda en `Pictures/Naranjita Notas`, útil para comparar lo exportado con la pantalla.
 - Mobbin no sirve las capturas a una lectura automática: pedirle a Miguel la captura.

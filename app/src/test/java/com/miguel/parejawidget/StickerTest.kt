@@ -1,5 +1,6 @@
 package com.miguel.parejawidget
 
+import com.miguel.parejawidget.data.fit
 import com.miguel.parejawidget.data.snapAngle
 import com.miguel.parejawidget.data.unrotate
 import org.junit.Assert.assertEquals
@@ -17,5 +18,10 @@ class StickerTest {
         assertEquals(0f, snapAngle(-4f), 0f)
         assertEquals(90f, snapAngle(93f), 0f)
         assertEquals(30f, snapAngle(30f), 0f)
+    }
+
+    @Test fun unaFotoConservaSuProporcionConElLadoLargoPedido() {
+        assertEquals(700f to 525f, fit(1080, 810, 700f))
+        assertEquals(525f to 700f, fit(810, 1080, 700f))
     }
 }

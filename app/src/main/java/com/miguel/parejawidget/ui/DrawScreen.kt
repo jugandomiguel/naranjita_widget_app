@@ -7,30 +7,43 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
+import androidx.annotation.DrawableRes
+import com.miguel.parejawidget.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.miguel.parejawidget.Store
@@ -39,15 +52,21 @@ import com.miguel.parejawidget.work.Scheduler
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val COLORS = listOf(
-    Color.Black, Color.White, Color(0xFFE91E63), Color(0xFFF44336), Color(0xFFFF9800), Color(0xFFFFEB3B),
-    Color(0xFF4CAF50), Color(0xFF03A9F4), Color(0xFF3F51B5), Color(0xFF9C27B0), Color(0xFF795548),
-).map { it.toArgb() }
-private val EMOJIS = listOf("❤️", "😘", "🥰", "😂", "😍", "🥺", "😴", "🤗", "😎", "🙈", "🌹", "🍊", "🔥", "✨", "🎉", "☕", "🍕", "🐶", "🐱", "🌙")
+private val STICKERS = listOf(
+    R.drawable.sticker_feliz, R.drawable.sticker_enamorada, R.drawable.sticker_beso, R.drawable.sticker_guino,
+    R.drawable.sticker_risa, R.drawable.sticker_triste, R.drawable.sticker_dormida, R.drawable.sticker_enojada,
+    R.drawable.sticker_corazon, R.drawable.sticker_corazones, R.drawable.sticker_carta, R.drawable.sticker_flor,
+    R.drawable.sticker_luna, R.drawable.sticker_sol, R.drawable.sticker_cafe, R.drawable.sticker_pizza,
+    R.drawable.sticker_perro, R.drawable.sticker_gato, R.drawable.sticker_fuego, R.drawable.sticker_destellos,
+)
 
 /** El dibujo en curso vive aquí para no perderse si Android recrea la pantalla (p. ej. al elegir una foto). */
 object DrawSession {
@@ -61,41 +80,67 @@ object DrawSession {
     fun undo() { history.undo(); version++ }
 }
 
-private enum class Picker { TEXT, EMOJI, BACKGROUND }
+private enum class Picker { TEXT, STICKER, COLOR, BACKGROUND }
 
 @Composable
 fun DrawScreen(store: Store, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var color by remember { mutableIntStateOf(COLORS[2]) }
+    var recent by remember { mutableStateOf(store.recentColors.ifEmpty { DEFAULT_COLORS }) }
+    var color by remember { mutableIntStateOf(recent.first()) }
+    var picking by remember { mutableStateOf(false) } // el cuentagotas está activo
+    var loupe by remember { mutableStateOf<Pair<Offset, Int>?>(null) }
     var width by remember { mutableFloatStateOf(18f) }
     var eraser by remember { mutableStateOf(false) }
+    var brush by remember { mutableStateOf(Brush.PEN) }
+    var showBrushes by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<Drawing?>(null) } // lo que se está trazando o moviendo
     var dialog by remember { mutableStateOf<Picker?>(null) }
     var discard by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var viewport by remember { mutableStateOf(Viewport()) }
+    var selected by remember { mutableStateOf<Int?>(null) } // la foto con el menú abierto
+    var cropping by remember { mutableStateOf<Int?>(null) }
+    var zooming by remember { mutableStateOf(false) }
+    val strokes = remember { StrokeCache() }
+    val haptics = LocalHapticFeedback.current
     val drawing = DrawSession.drawing
     val shown = preview ?: drawing
+
+    fun choose(picked: Int) {
+        color = picked
+        eraser = false
+        recent = addRecent(recent, picked)
+        store.recentColors = recent
+    }
 
     // Solo pregunta si hay algo que se perdería.
     fun close() = if (!DrawSession.canUndo) { DrawSession.start(); onClose() } else discard = true
     BackHandler { close() }
+    BackHandler(selected != null) { selected = null }
+
+    fun addSticker(sticker: Sticker) {
+        val current = DrawSession.drawing
+        DrawSession.change(current.copy(stickers = current.stickers + sticker))
+        dialog = null
+        selected = null
+    }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { loadPhoto(ctx, uri) } }
-                .onSuccess { DrawSession.change(DrawSession.drawing.copy(photo = it)); error = "" }
+            runCatching { withContext(Dispatchers.IO) { LocalFiles.decodeScaled(ctx, uri, CANVAS_SIZE.toInt()) } }
+                .onSuccess { addSticker(Sticker("", viewport.center.x, viewport.center.y, 700f, image = it, isPhoto = true)); error = "" }
                 .onFailure { error = "No se pudo leer esa imagen" }
         }
     }
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { close() }) { Text("✕ Cerrar") }
+            TextButton(onClick = { close() }) { ToolIcon(R.drawable.ic_close); Text("  Cerrar") }
             Spacer(Modifier.weight(1f))
-            TextButton(enabled = DrawSession.canUndo, onClick = { DrawSession.undo() }) { Text("↶ Deshacer") }
+            TextButton(enabled = DrawSession.canUndo, onClick = { selected = null; DrawSession.undo() }) { ToolIcon(R.drawable.ic_undo); Text("  Deshacer") }
             Button(enabled = !drawing.isEmpty && !sending, onClick = {
                 sending = true
                 scope.launch {
@@ -103,86 +148,198 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                         .onSuccess { store.lastSentTs = System.currentTimeMillis(); DrawSession.start(); onClose() }
                         .onFailure { error = "No se pudo preparar el dibujo: ${it.message}"; sending = false }
                 }
-            }) { Text("Enviar 💌") }
+            }) { ToolIcon(R.drawable.ic_send); Text("  Enviar") }
         }
-        Canvas(
-            Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().border(1.dp, Color.LightGray).pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val scale = size.width / CANVAS_SIZE
-                    val base = DrawSession.drawing
-                    val start = Point(down.position.x / scale, down.position.y / scale)
-                    val hit = base.stickerAt(start.x, start.y)
-                    down.consume()
-                    if (hit != null) {
-                        // Sobre un texto o emoji: un dedo lo mueve, dos lo agrandan y giran; fuera del lienzo se borra.
-                        var sticker = base.stickers[hit]
-                        var turn = sticker.angle // sin el imán, para que se pueda salir de la posición recta
-                        do {
-                            val event = awaitPointerEvent()
-                            val pan = event.calculatePan()
-                            val rotation = event.calculateRotation()
-                            turn += rotation
-                            sticker = sticker.copy(
-                                angle = if (rotation == 0f) sticker.angle else snapAngle(turn) % 360f,
-                                x = sticker.x + pan.x / scale, y = sticker.y + pan.y / scale,
-                                size = (sticker.size * event.calculateZoom()).coerceIn(50f, 700f),
-                            )
-                            preview = base.withSticker(hit, sticker)
-                            event.changes.forEach { it.consume() }
-                        } while (event.changes.any { it.pressed })
-                        val outside = sticker.x !in 0f..CANVAS_SIZE || sticker.y !in 0f..CANVAS_SIZE
-                        DrawSession.change(base.withSticker(hit, sticker.takeUnless { outside }))
-                    } else {
-                        val points = mutableListOf(start)
-                        fun traced() = base.copy(lines = base.lines + Line(points.toList(), color, if (eraser) width * 2 else width, eraser))
-                        preview = traced()
-                        do {
-                            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                            if (change.pressed) {
-                                points += Point(change.position.x / scale, change.position.y / scale)
-                                preview = traced()
+        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+            Canvas(
+                Modifier.fillMaxSize().clipToBounds().border(1.dp, Color.LightGray).pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val side = size.width.toFloat()
+                        val scale = viewport.scale(side)
+                        val base = DrawSession.drawing
+                        val start = viewport.toCanvas(down.position.x, down.position.y, side)
+                        val hit = base.stickerAt(start.x, start.y)
+                        down.consume()
+                        if (selected != null) {
+                            // Con el menú abierto, tocar fuera solo lo cierra.
+                            selected = null
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        } else if (picking) {
+                            // Se lee del dibujo tal como se exporta, así que sirve también sobre la foto.
+                            val bitmap = base.toBitmap()
+                            var change = down
+                            var picked = color
+                            while (change.pressed) {
+                                val at = viewport.toCanvas(change.position.x, change.position.y, side)
+                                picked = bitmap.getPixel(
+                                    at.x.toInt().coerceIn(0, bitmap.width - 1), at.y.toInt().coerceIn(0, bitmap.height - 1),
+                                )
+                                loupe = change.position to picked
+                                change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
                             }
-                            change.consume()
-                        } while (change.pressed)
-                        DrawSession.change(traced())
+                            loupe = null
+                            picking = false
+                            choose(picked)
+                        } else if (hit != null) {
+                            manipulate(base, hit, scale) { preview = it }
+                        } else {
+                            val points = mutableListOf(start)
+                            // El grosor va con el zoom: en pantalla se ve igual y acercarse sirve para el detalle.
+                            val thickness = (if (eraser) width * 2 else width) / viewport.zoom
+                            val style = if (eraser) Brush.ERASER else brush
+                            fun traced() = base.copy(lines = base.lines + Line(points.toList(), color, thickness, style))
+                            var pinching = false
+                            var travelled = 0f
+                            preview = traced()
+                            // Sobre una foto, dejar el dedo quieto la agarra; si se mueve, dibuja encima.
+                            val photo = base.stickerAt(start.x, start.y, photos = true)
+                            if (photo != null && staysStill(down)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                preview = null
+                                if (manipulate(base, photo, scale) { preview = it }) selected = photo
+                                preview = null
+                                return@awaitEachGesture
+                            }
+                            // La espera pudo terminar con un evento (moverse, levantar, otro dedo) que aún falta atender.
+                            var event = if (currentEvent.changes.any { it.id == down.id && it.previousPressed }) currentEvent
+                                else awaitPointerEvent()
+                            while (true) {
+                                if (!pinching && event.changes.count { it.pressed } > 1) {
+                                    // Segundo dedo: es un pellizco. Un trazo apenas empezado era el primer dedo llegando.
+                                    pinching = true
+                                    zooming = true
+                                    if (travelled > 24.dp.toPx()) DrawSession.change(traced())
+                                    preview = null
+                                }
+                                if (pinching) {
+                                    val centroid = event.calculateCentroid(useCurrent = false)
+                                    if (centroid.isSpecified) {
+                                        val pan = event.calculatePan()
+                                        viewport = viewport.transform(centroid.x, centroid.y, event.calculateZoom(), pan.x, pan.y, side)
+                                    }
+                                } else {
+                                    event.changes.firstOrNull { it.id == down.id && it.pressed }?.let {
+                                        travelled += (it.position - it.previousPosition).getDistance()
+                                        points += viewport.toCanvas(it.position.x, it.position.y, side)
+                                        preview = traced()
+                                    }
+                                }
+                                event.changes.forEach { it.consume() }
+                                if (event.changes.none { it.pressed }) break
+                                event = awaitPointerEvent()
+                            }
+                            zooming = false
+                            if (!pinching) DrawSession.change(traced())
+                        }
+                        preview = null
                     }
-                    preview = null
+                },
+            ) {
+                drawIntoCanvas {
+                    val canvas = it.nativeCanvas
+                    canvas.save()
+                    canvas.scale(viewport.scale(size.width), viewport.scale(size.width))
+                    canvas.translate(-viewport.x, -viewport.y)
+                    shown.render(canvas) { layer ->
+                        strokes.draw(layer, drawing.lines, viewport, size.width.toInt(), zooming)
+                        // El trazo en curso, que todavía no es parte del dibujo.
+                        shown.lines.drop(drawing.lines.size).forEach { layer.drawStroke(it) }
+                    }
+                    canvas.restore()
                 }
-            },
-        ) {
-            drawIntoCanvas {
-                val canvas = it.nativeCanvas
-                canvas.save()
-                canvas.scale(size.width / CANVAS_SIZE, size.width / CANVAS_SIZE)
-                shown.render(canvas)
-                canvas.restore()
+                loupe?.let { (finger, picked) ->
+                    // Encima del dedo, para que se vea; junto al borde de arriba, debajo.
+                    val radius = 30.dp.toPx()
+                    val lift = radius * 2.5f
+                    val at = Offset(finger.x, if (finger.y > lift + radius) finger.y - lift else finger.y + lift)
+                    drawCircle(Color(picked), radius, at)
+                    drawCircle(Color.Black, radius, at, style = Stroke(5.dp.toPx()))
+                    drawCircle(Color.White, radius, at, style = Stroke(3.dp.toPx()))
+                }
             }
+            val menu = selected?.let { index -> drawing.stickers.getOrNull(index)?.takeIf { it.isPhoto }?.let { index to it } }
+            if (menu != null) Box(Modifier.matchParentSize().layout { measurable, constraints ->
+                val row = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                val photo = menu.second
+                val scale = viewport.scale(constraints.maxWidth.toFloat())
+                val (width, height) = photo.imageSize(photo.image!!)
+                // Medio alto de la foto ya girada.
+                val rad = Math.toRadians(photo.angle.toDouble())
+                val half = (abs(sin(rad)) * width + abs(cos(rad)) * height).toFloat() / 2 * scale
+                val x = (photo.x - viewport.x) * scale - row.width / 2
+                val y = (photo.y - viewport.y) * scale
+                val gap = 8.dp.toPx()
+                // Encima de la foto; si no cabe, debajo; y si tampoco, pegado arriba.
+                var top = y - half - gap - row.height
+                if (top < 0) top = y + half + gap
+                if (top + row.height > constraints.maxHeight) top = 0f
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    row.place(x.roundToInt().coerceIn(0, maxOf(constraints.maxWidth - row.width, 0)), top.roundToInt())
+                }
+            }) {
+                PhotoMenu { action ->
+                    val (index, photo) = menu
+                    selected = null
+                    when (action) {
+                        PhotoAction.CROP -> cropping = index
+                        PhotoAction.FLIP -> DrawSession.change(drawing.withSticker(index, photo.copy(flipped = !photo.flipped)))
+                        PhotoAction.DUPLICATE -> addSticker(
+                            photo.copy(x = (photo.x + 60f).coerceAtMost(CANVAS_SIZE), y = (photo.y + 60f).coerceAtMost(CANVAS_SIZE)),
+                        )
+                        PhotoAction.FRONT -> DrawSession.change(drawing.copy(stickers = drawing.stickers - drawing.stickers[index] + photo))
+                        PhotoAction.DELETE -> DrawSession.change(drawing.withSticker(index, null))
+                    }
+                }
+            }
+            if (viewport.zoom > 1f) FilledTonalButton(
+                onClick = { viewport = Viewport() },
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            ) { Text("100 %") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!eraser, { eraser = false }, { Text("✏️ Pincel") })
-            FilterChip(eraser, { eraser = true }, { Text("🧽 Borrador") })
-            AssistChip({ dialog = Picker.TEXT }, { Text("Aa Texto") })
-            AssistChip({ dialog = Picker.EMOJI }, { Text("😀 Emoji") })
-            AssistChip({ dialog = Picker.BACKGROUND }, { Text("🎨 Fondo") })
-            AssistChip({ photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, { Text("🖼️ Foto") })
+            // El primer toque vuelve al lápiz; el segundo abre la lista.
+            FilterChip(
+                !eraser, { if (eraser) eraser = false else showBrushes = !showBrushes }, { Text("${brush.label} ▾") },
+                leadingIcon = { ToolIcon(R.drawable.ic_draw) },
+            )
+            FilterChip(eraser, { eraser = true; showBrushes = false }, { Text("Borrador") }, leadingIcon = { ToolIcon(R.drawable.ic_eraser) })
+            Tool(R.drawable.ic_text, "Texto") { dialog = Picker.TEXT }
+            Tool(R.drawable.ic_sticker, "Sticker") { dialog = Picker.STICKER }
+            Tool(R.drawable.ic_background, "Fondo") { dialog = Picker.BACKGROUND }
+            Tool(R.drawable.ic_gallery, "Foto") { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
-        ColorRow(color) { color = it; eraser = false }
+        if (showBrushes) BrushRow(brush, color) { brush = it; eraser = false; showBrushes = false }
+        ColorBar(
+            color, recent, picking,
+            onPalette = { picking = false; dialog = Picker.COLOR },
+            onDropper = { picking = !picking },
+        ) { color = it; eraser = false; picking = false }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Grosor", style = MaterialTheme.typography.bodySmall)
             Slider(width, { width = it }, Modifier.weight(1f), valueRange = 4f..80f)
         }
         if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall)
+        else if (picking) Text("Toca el lienzo o arrastra el dedo para tomar un color.", style = MaterialTheme.typography.bodySmall)
         else if (drawing.stickers.isNotEmpty()) Text(
-            "Arrastra un texto o emoji para moverlo, agrándalo o gíralo con dos dedos, o sácalo del lienzo para borrarlo.",
+            (if (drawing.stickers.any { it.isPhoto }) "Mantén pulsada una foto para moverla o editarla. " else "") +
+                "Los textos y stickers se arrastran. Con dos dedos se agrandan y giran; fuera del lienzo se borran.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
 
-    fun addSticker(text: String, size: Float) {
-        val current = DrawSession.drawing
-        DrawSession.change(current.copy(stickers = current.stickers + Sticker(text, CANVAS_SIZE / 2, CANVAS_SIZE / 2, size, color)))
-        dialog = null
+    cropping?.let { index ->
+        val photo = drawing.stickers.getOrNull(index)
+        val image = photo?.image
+        if (photo != null && image != null) CropDialog(image, photo.crop, photo.flipped, onCancel = { cropping = null }) { crop ->
+            val at = recrop(Placement(photo.x, photo.y, photo.size), photo.angle, photo.flipped, image.width, image.height, photo.crop, crop)
+            DrawSession.change(drawing.withSticker(index, photo.copy(crop = crop, x = at.x, y = at.y, size = at.size)))
+            cropping = null
+        }
     }
     when (dialog) {
         Picker.TEXT -> {
@@ -191,29 +348,36 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                 onDismissRequest = { dialog = null },
                 title = { Text("Escribir") },
                 text = { OutlinedTextField(text, { text = it }, singleLine = true) },
-                confirmButton = { TextButton(enabled = text.isNotBlank(), onClick = { addSticker(text.trim(), 110f) }) { Text("Poner") } },
+                confirmButton = {
+                    TextButton(enabled = text.isNotBlank(), onClick = {
+                        addSticker(Sticker(text.trim(), viewport.center.x, viewport.center.y, 110f, color or OPAQUE))
+                    }) { Text("Poner") }
+                },
                 dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
             )
         }
-        Picker.EMOJI -> AlertDialog(
+        Picker.STICKER -> AlertDialog(
             onDismissRequest = { dialog = null },
             text = {
-                Column {
-                    EMOJIS.chunked(5).forEach { row ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    STICKERS.chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            row.forEach { Text(it, Modifier.clickable { addSticker(it, 200f) }.padding(8.dp), style = MaterialTheme.typography.headlineMedium) }
+                            row.forEach { id ->
+                                Image(painterResource(id), null, Modifier.size(58.dp).clickable {
+                                    addSticker(Sticker("", viewport.center.x, viewport.center.y, 280f, image = rasterize(ctx, id)))
+                                })
+                            }
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
         )
-        Picker.BACKGROUND -> AlertDialog(
-            onDismissRequest = { dialog = null },
-            title = { Text("Color de fondo") },
-            text = { ColorRow(drawing.background) { DrawSession.change(DrawSession.drawing.copy(background = it, photo = null)); dialog = null } },
-            confirmButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
-        )
+        Picker.COLOR -> ColorSheet(color, translucent = true, onDismiss = { dialog = null }) { choose(it); dialog = null }
+        Picker.BACKGROUND -> ColorSheet(drawing.background, translucent = false, onDismiss = { dialog = null }) {
+            DrawSession.change(DrawSession.drawing.copy(background = it, photo = null))
+            dialog = null
+        }
         null -> {}
     }
     if (discard) AlertDialog(
@@ -224,27 +388,104 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     )
 }
 
+fun loadPhoto(ctx: Context, uri: Uri): Bitmap = LocalFiles.decodeScaled(ctx, uri, 2160)
+
+/** true si el dedo se queda en su sitio, él solo, lo que dura un toque largo. */
+private suspend fun AwaitPointerEventScope.staysStill(down: PointerInputChange): Boolean =
+    withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+        do {
+            val changes = awaitPointerEvent().changes
+            changes.forEach { it.consume() }
+            val finger = changes.firstOrNull { it.id == down.id }
+        } while (
+            finger != null && finger.pressed && changes.count { it.pressed } == 1 &&
+            (finger.position - down.position).getDistance() <= viewConfiguration.touchSlop
+        )
+    } == null
+
+/**
+ * Mueve con un dedo, y agranda y gira con dos, el sticker [index] de [base] hasta que se levantan.
+ * Si acaba fuera del lienzo se borra. [scale] son los píxeles de pantalla por unidad del lienzo.
+ * Devuelve true si era una foto y se soltó sin haberla movido.
+ */
+private suspend fun AwaitPointerEventScope.manipulate(base: Drawing, index: Int, scale: Float, onPreview: (Drawing) -> Unit): Boolean {
+    var sticker = base.stickers[index]
+    var turn = sticker.angle // sin el imán, para que se pueda salir de la posición recta
+    val sizes = if (sticker.image == null) 50f..700f else 100f..1600f
+    // Una foto no se mueve con el temblor del dedo: soltarla en su sitio abre el menú.
+    var moved = !sticker.isPhoto
+    var held = Offset.Zero
+    do {
+        val event = awaitPointerEvent()
+        var pan = event.calculatePan()
+        if (!moved) {
+            held += pan
+            if (event.changes.count { it.pressed } < 2 && held.getDistance() <= viewConfiguration.touchSlop) {
+                event.changes.forEach { it.consume() }
+                continue
+            }
+            moved = true
+            pan = held
+        }
+        val rotation = event.calculateRotation()
+        turn += rotation
+        sticker = sticker.copy(
+            angle = if (rotation == 0f) sticker.angle else snapAngle(turn) % 360f,
+            x = sticker.x + pan.x / scale, y = sticker.y + pan.y / scale,
+            size = (sticker.size * event.calculateZoom()).coerceIn(sizes),
+        )
+        onPreview(base.withSticker(index, sticker))
+        event.changes.forEach { it.consume() }
+    } while (event.changes.any { it.pressed })
+    if (!moved) return true
+    val outside = sticker.x !in 0f..CANVAS_SIZE || sticker.y !in 0f..CANVAS_SIZE
+    DrawSession.change(base.withSticker(index, sticker.takeUnless { outside }))
+    return false
+}
+
+private fun rasterize(ctx: Context, @DrawableRes id: Int): Bitmap = ContextCompat.getDrawable(ctx, id)!!.toBitmap(720, 720)
+
 @Composable
-private fun ColorRow(selected: Int, onPick: (Int) -> Unit) {
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).height(44.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        COLORS.forEach {
-            Box(
-                Modifier.size(if (it == selected) 40.dp else 30.dp).clip(CircleShape).background(Color(it))
-                    .border(1.dp, Color.Gray, CircleShape).clickable { onPick(it) },
-            )
+private fun ToolIcon(@DrawableRes icon: Int) = Icon(painterResource(icon), null, Modifier.size(18.dp))
+
+@Composable
+private fun Tool(@DrawableRes icon: Int, label: String, onClick: () -> Unit) =
+    AssistChip(onClick, { Text(label) }, leadingIcon = { ToolIcon(icon) })
+
+/** Una muestra de cada lápiz, pintada con el mismo código que el dibujo. */
+@Composable
+private fun BrushRow(selected: Brush, color: Int, onPick: (Brush) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Brush.entries.filter { it != Brush.ERASER }.forEach { brush ->
+            Surface(
+                onClick = { onPick(brush) },
+                shape = MaterialTheme.shapes.medium,
+                color = Color.White, contentColor = Color.DarkGray,
+                border = BorderStroke(2.dp, if (brush == selected) MaterialTheme.colorScheme.primary else Color.LightGray),
+            ) {
+                Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Canvas(Modifier.size(72.dp, 36.dp)) {
+                        val points = (0..40).map {
+                            val t = it / 40f
+                            Point(size.width * (0.1f + 0.8f * t), size.height * (0.5f - 0.22f * kotlin.math.sin(t * 6.2832f)))
+                        }
+                        drawIntoCanvas { it.nativeCanvas.drawStroke(Line(points, color, 4.dp.toPx(), brush)) }
+                    }
+                    Text(brush.label, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
     }
 }
 
-fun loadPhoto(ctx: Context, uri: Uri): Bitmap = LocalFiles.decodeScaled(ctx, uri, 2160)
+private const val OPAQUE = 0xFF000000.toInt()
+
+private fun Drawing.toBitmap(): Bitmap =
+    Bitmap.createBitmap(CANVAS_SIZE.toInt(), CANVAS_SIZE.toInt(), Bitmap.Config.ARGB_8888).also { render(android.graphics.Canvas(it)) }
 
 /** Exporta el lienzo, lo guarda en Imágenes/Naranjita Notas y lo deja en el outbox. */
 private fun enqueueDrawing(ctx: Context, drawing: Drawing) {
-    val bitmap = Bitmap.createBitmap(CANVAS_SIZE.toInt(), CANVAS_SIZE.toInt(), Bitmap.Config.ARGB_8888)
-    drawing.render(android.graphics.Canvas(bitmap))
+    val bitmap = drawing.toBitmap()
     val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
     LocalFiles.saveDrawing(ctx, bytes, "naranjita_enviada_${System.currentTimeMillis()}.jpg")
     LocalFiles.saveSentThumb(ctx, bytes)
