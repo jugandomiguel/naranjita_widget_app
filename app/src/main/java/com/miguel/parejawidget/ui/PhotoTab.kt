@@ -41,6 +41,7 @@ import java.io.InputStream
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -167,7 +168,9 @@ fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, fromCame
     return long
 }
 
-/** Qué pasó con la última foto propia: subiendo, pendiente, fallida o enviada. */
+private const val SENT_NOTICE_MS = 5_000L
+
+/** Qué pasa con lo que se está enviando: subiendo, pendiente, fallido o recién enviado. */
 @Composable
 private fun SendStatus(store: Store, modifier: Modifier) {
     val ctx = LocalContext.current
@@ -180,8 +183,16 @@ private fun SendStatus(store: Store, modifier: Modifier) {
     val active = works.filter { it.state == WorkInfo.State.RUNNING }
     val running = active.isNotEmpty()
     val queued = works.any { it.state == WorkInfo.State.ENQUEUED }
+    // El aviso de «enviada» es pasajero: solo los primeros segundos tras la entrega.
+    val delivered = if (pending.isEmpty()) store.lastDeliveredTs else 0L
+    var justSent by remember { mutableStateOf(false) }
+    LaunchedEffect(delivered) {
+        val left = (delivered + SENT_NOTICE_MS - System.currentTimeMillis()).coerceAtMost(SENT_NOTICE_MS)
+        justSent = left > 0
+        if (justSent) { delay(left); justSent = false }
+    }
     val text = when {
-        pending.isEmpty() && store.lastDeliveredTs > 0 -> "Enviada ✓ ${ago(store.lastDeliveredTs)}"
+        pending.isEmpty() && justSent -> "Enviada ✓"
         pending.isEmpty() -> return
         running -> null // lo cuentan las barras
         queued -> "Pendiente: se reintenta sola cuando haya conexión"

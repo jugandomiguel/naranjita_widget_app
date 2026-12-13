@@ -73,7 +73,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.5.1**; `main` al día. Las tres etapas del plan
+Publicada la **0.5.2**; `main` al día. Las tres etapas del plan
 `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md` están hechas.
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
@@ -87,13 +87,19 @@ Publicada la **0.5.1**; `main` al día. Las tres etapas del plan
 
 ## Siguiente
 
-La 0.5.1 (girar textos y emojis con dos dedos) está publicada: falta que Miguel la pruebe en su teléfono.
-La 0.5.0 quedó confirmada.
+0.5.2 (probada en el emulador): «Enviada ✓» se ve solo 5 s tras la entrega (`SENT_NOTICE_MS`);
+«Pendiente» y «No se pudo enviar» siguen fijos.
+
+- [ ] Que Miguel confirme la 0.5.2 en su teléfono.
+
+No hay etapa en curso. La 0.5.1 (girar textos y emojis con dos dedos) está publicada: esperar a que Miguel la
+pruebe y diga qué falla o qué quiere. La 0.5.0 quedó confirmada en su teléfono («todo funciona perfecto»).
 
 Por confirmar en el teléfono real:
-- (Confirmado) Miguel actualizó a la 0.4.0 y la barra de carga funciona.
-- Menú abajo, dibujar, agrandar un texto o emoji con dos dedos, color de fondo, enviar.
-- Los dos widgets cambian al recibir varias cosas seguidas (pendiente desde la 0.3.1).
+- Girar un texto y un emoji, y que el dibujo llegue igual. Si el imán a 0/90/180/270° (5°) estorba, ajustarlo
+  en `snapAngle` (`data/Drawing.kt`).
+
+Ideas de diseño ofrecidas y no hechas: modo oscuro. El icono de la app y los widgets siguen como antes del rediseño.
 
 Sin probar tampoco: «Guardar el video original» apagado, corte de red a mitad de envío/descarga de video, HDR y
 la barra de la foto de perfil.
@@ -119,3 +125,8 @@ la barra de la foto de perfil.
 - Para probar la barra de actualización: instalar en el emulador un debug con `versionCode` menor
   (`adb install -r -d`); la instalación falla al final por la firma distinta, es lo esperado.
 - Para ver las barras de envío/recepción: `adb -s emulator-5554 emu network speed umts` (restaurar con `full`).
+- Gestos de dos dedos en el emulador: `adb -s emulator-5554 emu event send EV_ABS:ABS_MT_SLOT:0
+  EV_ABS:ABS_MT_TRACKING_ID:10 EV_ABS:ABS_MT_POSITION_X:<x*32767/1080> EV_ABS:ABS_MT_POSITION_Y:<y*32767/2400>
+  EV_ABS:ABS_MT_PRESSURE:200 EV_SYN:0:0` (otro `SLOT` para el segundo dedo; `TRACKING_ID:-1` lo levanta).
+  `sendevent` por shell da «Permission denied».
+- Mobbin no sirve las capturas a una lectura automática: pedirle a Miguel la captura.
