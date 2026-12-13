@@ -1,7 +1,6 @@
 package com.miguel.parejawidget.data
 
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
 import com.google.firebase.firestore.DocumentSnapshot
@@ -12,10 +11,11 @@ import com.google.firebase.firestore.Source
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
-import com.miguel.parejawidget.widget.NotesWidget
-import com.miguel.parejawidget.widget.PhotoWidget
+import com.miguel.parejawidget.widget.refreshNotesWidget
+import com.miguel.parejawidget.widget.refreshPhotoWidget
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,10 +25,14 @@ import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
 
+/** Descarga en curso de algo de la pareja, para la barra de la pestaña Foto. */
+data class Incoming(val video: Boolean, val done: Int, val total: Int)
+
 /** Todo lo que viaja a Firebase va cifrado de extremo a extremo con la clave del QR. */
 object Cloud {
     private val db get() = FirebaseFirestore.getInstance()
     private val photoLock = Mutex()
+    val incoming = MutableStateFlow<Incoming?>(null)
 
     suspend fun ensureAuth() {
         val a = FirebaseAuth.getInstance()
@@ -49,23 +53,23 @@ object Cloud {
      * Sube el original en trozos cifrados y, al final, la "ficha" que avisa al otro teléfono.
      * Si se corta, continúa desde el último trozo confirmado.
      */
-    suspend fun send(ctx: Context, file: File, id: String, video: Boolean) {
+    suspend fun send(ctx: Context, file: File, id: String, video: Boolean, onProgress: suspend (Int) -> Unit = {}) {
         val s = Store(ctx); ensureAuth()
         val key = s.key!!
         val size = file.length()
         val n = Chunker.count(size)
         val doc = couple(s).collection("photos").document(id)
         RandomAccessFile(file, "r").use { f ->
-            for (group in (s.uploaded(id) until n).chunked(2)) {
-                val batch = db.batch()
-                for (i in group) {
-                    val part = ByteArray(minOf(Chunker.CHUNK.toLong(), size - i.toLong() * Chunker.CHUNK).toInt())
-                    f.seek(i.toLong() * Chunker.CHUNK); f.readFully(part)
-                    val enc = Chunker.encryptPart(key, id, i, n, part)
-                    batch.set(doc.collection("chunks").document(chunkName(i)), mapOf("i" to i, "data" to Blob.fromBytes(enc)))
-                }
-                batch.commit().await()
-                s.setUploaded(id, group.last() + 1)
+            fun percent(chunks: Int) = (minOf(chunks.toLong() * Chunker.CHUNK, size) * 100 / maxOf(size, 1)).toInt()
+            onProgress(percent(s.uploaded(id)))
+            // De uno en uno para que la barra avance fino.
+            for (i in s.uploaded(id) until n) {
+                val part = ByteArray(minOf(Chunker.CHUNK.toLong(), size - i.toLong() * Chunker.CHUNK).toInt())
+                f.seek(i.toLong() * Chunker.CHUNK); f.readFully(part)
+                val enc = Chunker.encryptPart(key, id, i, n, part)
+                doc.collection("chunks").document(chunkName(i)).set(mapOf("i" to i, "data" to Blob.fromBytes(enc))).await()
+                s.setUploaded(id, i + 1)
+                onProgress(percent(i + 1))
             }
         }
         val poster = if (video) Videos.poster(file) else file.readBytes()
@@ -97,11 +101,15 @@ object Cloud {
             val thumb = Crypto.decrypt(key, d.getBlob("thumb")!!.toBytes(), "thumb:${d.id}")
             if (ts >= LocalFiles.partnerTs(ctx)) { // una atrasada no debe tapar a la más nueva
                 LocalFiles.savePartnerThumb(ctx, thumb, ts, d.getString("kind") == "video")
-                PhotoWidget().updateAll(ctx)
+                refreshPhotoWidget(ctx)
                 onThumb()
             }
         }
-        return photoLock.withLock { fresh.count { !s.isProcessed(it.id) && download(ctx, s, key, it) } }
+        return photoLock.withLock {
+            fresh.count {
+                !s.isProcessed(it.id) && try { download(ctx, s, key, it) } finally { incoming.value = null }
+            }
+        }
     }
 
     /** Baja los trozos que falten (se conservan en caché si se corta), arma el archivo y lo guarda. */
@@ -110,12 +118,15 @@ object Cloud {
         val video = d.getString("kind") == "video"
         val refs = (0 until n).map { d.reference.collection("chunks").document(chunkName(it)) }
         val dir = File(ctx.cacheDir, "incoming/${d.id}")
+        fun report() { incoming.value = Incoming(video, (0 until n).count { File(dir, "$it").exists() }, n) }
+        report()
         refs.forEachIndexed { i, ref ->
             val part = File(dir, "$i")
             if (part.exists()) return@forEachIndexed
             val bytes = ref.get(Source.SERVER).await().getBlob("data")?.toBytes() ?: return false // incompleta
             dir.mkdirs() // solo si de verdad hay algo que guardar
             File(dir, "$i.tmp").apply { writeBytes(bytes) }.renameTo(part)
+            report()
         }
         val full = File(dir, "full")
         val intact = runCatching {
@@ -188,7 +199,7 @@ object Cloud {
         ensureAuth()
         val docs = couple(Store(ctx)).collection("notes").get().await().documents
         LocalFiles.writeNotes(ctx, decodeNotes(ctx, docs))
-        NotesWidget().updateAll(ctx)
+        refreshNotesWidget(ctx)
     }
 
     fun notesFlow(ctx: Context): Flow<List<Note>> = callbackFlow {
@@ -198,7 +209,7 @@ object Cloud {
             val list = decodeNotes(ctx, snap.documents)
             LocalFiles.writeNotes(ctx, list)
             trySend(list)
-            launch { NotesWidget().updateAll(ctx) }
+            launch { refreshNotesWidget(ctx) }
         }
         awaitClose { reg.remove() }
     }

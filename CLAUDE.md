@@ -55,6 +55,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   y restaurarlo.
 - Historial: vive en cada teléfono (`Pictures/Naranjita`, `naranjita_enviada_*` / `naranjita_recibida_*`).
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
+- Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshPhotoWidget`/`refreshNotesWidget`,
+  nunca con `updateAll` a secas (la composición de Glance sigue viva y se queda con lo viejo).
 - Sin push: con la app abierta llega al instante; cerrada, el widget se refresca cada ~15 min o más
   (la optimización de batería lo retrasa).
 - Seguridad: `firestore.rules` se pega a mano en la consola (la versión actual ya está publicada). El acceso
@@ -63,25 +65,42 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 - Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
 
-## Estado
+## Estado (2026-12-13)
 
-- [x] Emparejamiento QR, fotos, notas, widgets, recordatorios; probado en teléfono + emulador
-- [x] Reglas Firestore publicadas, releases públicos, auto-update probado en el teléfono
-- [x] 0.1.2 clave en Keystore y estado de envío; 0.1.3 arreglo del botón de actualizar
-- [x] 0.1.4 pestaña Galería y Firestore como buzón
+Publicada la **0.3.1** (probada en el emulador; falta que Miguel la confirme en su teléfono). El plan aprobado de tres etapas está en
+`~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md`: 0.2.0 y 0.3.0 hechas, falta la 0.4.0.
 
-- [x] 0.2.0 (enviar desde la galería, fotos de perfil, galería por fechas): publicada; reglas actualizadas en la consola
+- [x] Emparejamiento QR, fotos, notas, widgets, recordatorios, releases y auto-update
+- [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas (reglas `profiles` ya en la consola);
+      Miguel confirmó que funciona
+- [x] 0.3.0 videos. Miguel confirmó en su teléfono: llega el video, se reproduce desde Galería y conserva el original
+- [x] 0.3.1 barras de carga (compresión, subida, recepción, actualización), botón «Actualizar» bloqueado mientras
+      trabaja, pestañas deslizables, video reproducible desde Foto y arreglo del widget que no se refrescaba
 
-- [x] 0.3.0 videos publicada (falta que Miguel la confirme en el teléfono)
+## Siguiente
+
+Que Miguel confirme la 0.3.1 en su teléfono; la barra de actualización se verá al actualizar *desde* ella.
+Después, 0.4.0.
+
+## Sin probar
+
+De la 0.3.0: opción «Guardar el video original» apagada, corte de red a mitad de envío/descarga y HDR.
+De la 0.3.1: barra de la foto de perfil, y todo en el teléfono real.
 
 ## Pendiente
 
-Plan aprobado: `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md`.
-
-- [ ] 0.4.0 dibujos tipo Noteit (reemplazan las notas de texto)
-
+- [ ] 0.4.0 dibujos tipo Noteit (reemplazan las notas de texto; avisar a Miguel que copie las que quiera conservar)
 - [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
-- [ ] Instalar y emparejar en el teléfono de la pareja
+- [ ] Instalar y emparejar en el teléfono de la pareja (directamente la última versión)
 - [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
       (p. ej. Cloudflare Workers)
+
+## Notas de trabajo
+
+- Para poner un widget en el emulador sin arrastrarlo: llamar temporalmente a `requestPinAppWidget` desde
+  `MainActivity` y pulsar «Add to home screen». El emulador ya tiene los dos puestos.
+
+- Play Protect rechazó una vez la actualización (`INSTALL_FAILED_VERIFICATION_FAILURE`); reintentando o instalando
+  el APK del release a mano se resuelve, sin desinstalar.
+- El emulador tiene de foto de perfil un círculo naranja sobre verde de prueba y archivos de prueba en su galería.

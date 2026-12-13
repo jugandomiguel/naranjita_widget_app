@@ -10,10 +10,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +35,7 @@ import com.miguel.parejawidget.data.*
 import com.miguel.parejawidget.update.RemoteVersion
 import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.work.Scheduler
+import com.miguel.parejawidget.work.SendWorker
 import java.io.InputStream
 import java.io.File
 import java.util.UUID
@@ -89,7 +92,9 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
                 .onFailure { status = "No se pudo leer esa imagen" }
         }
     }
-    LaunchedEffect(Unit) { if (shootOnStart) camera.launch(uri) }
+    // Una sola vez: al volver a la pestaña deslizando no se abre de nuevo.
+    var shotOpened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (shootOnStart && !shotOpened) { shotOpened = true; camera.launch(uri) } }
 
     // Mientras la app está abierta, escucha fichas nuevas en vivo.
     DisposableEffect(Unit) {
@@ -113,12 +118,25 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
         Card(Modifier.fillMaxWidth().weight(1f)) {
             val b = partner
             if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de tu pareja 💌") }
-            else Box(Modifier.fillMaxSize()) {
+            else Box(Modifier.fillMaxSize().clickable(enabled = partnerVideo) {
+                scope.launch {
+                    // La miniatura llega antes que el video completo.
+                    val saved = withContext(Dispatchers.IO) {
+                        LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == partnerTs }
+                    }
+                    if (saved != null) { status = ""; openMedia(ctx, saved) }
+                    else status = "El video todavía se está descargando"
+                }
+            }) {
                 Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (partnerVideo) PlayBadge(72.dp, Modifier.align(Alignment.Center))
                 Text(ago(partnerTs), Modifier.align(Alignment.BottomStart).background(androidx.compose.ui.graphics.Color(0x99000000)).padding(8.dp),
                     color = androidx.compose.ui.graphics.Color.White)
             }
+        }
+        val incoming by Cloud.incoming.collectAsState()
+        incoming?.let {
+            ProgressLine("Recibiendo ${if (it.video) "video" else "foto"}…", it.done * 100 / maxOf(it.total, 1))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { camera.launch(uri) }, Modifier.weight(1f)) { Text("📷 Foto") }
@@ -129,9 +147,12 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
             Modifier.fillMaxWidth(),
         ) { Text("🖼️ Enviar desde la galería") }
         SendStatus(store)
-        if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
+        if (status.startsWith("Preparando")) ProgressLine(status, -1)
+        else if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
         val installStatus by Updater.installStatus.collectAsState()
         if (installStatus.isNotEmpty()) Text(installStatus, style = MaterialTheme.typography.bodySmall)
+        val updating by Updater.busy.collectAsState()
+        val downloaded by Updater.downloadPercent.collectAsState()
         update?.let { v ->
             // Se vuelve a leer al regresar de Ajustes; si no, el botón se queda en "Permitir".
             var canInstall by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
@@ -143,19 +164,24 @@ fun PhotoTab(store: Store, shootOnStart: Boolean) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Nueva versión ${v.versionName}", style = MaterialTheme.typography.titleSmall)
                     if (v.notes.isNotBlank()) Text(v.notes, style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = {
+                    downloaded?.let { ProgressLine("Descargando actualización…", it) }
+                    Button(enabled = !updating, onClick = {
                         if (!canInstall) (ctx as? MainActivity)?.openInstallPermission()
-                        else scope.launch {
-                            Updater.installStatus.value = ""
-                            status = "Descargando actualización…"
-                            runCatching { Updater.downloadAndInstall(ctx, v) }
-                                .onSuccess { status = "" }
-                                .onFailure { status = "Error: ${it.message}" }
-                        }
+                        else scope.launch { Updater.downloadAndInstall(ctx, v) }
                     }) { Text(if (canInstall) "Actualizar" else "Permitir instalar y actualizar") }
                 }
             }
         }
+    }
+}
+
+/** Texto con barra debajo; [percent] negativo = barra sin porcentaje. */
+@Composable
+fun ProgressLine(label: String, percent: Int) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (percent < 0) label else "$label $percent %", style = MaterialTheme.typography.bodySmall)
+        if (percent < 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth())
     }
 }
 
@@ -210,12 +236,13 @@ private fun SendStatus(store: Store) {
         LocalFiles.outbox(ctx).listFiles().orEmpty().filter { it.extension != "tmp" }.distinctBy { it.nameWithoutExtension }
     }
     val thumb = remember(works) { LocalFiles.sentThumb(ctx) }
-    val running = works.any { it.state == WorkInfo.State.RUNNING }
+    val active = works.filter { it.state == WorkInfo.State.RUNNING }
+    val running = active.isNotEmpty()
     val queued = works.any { it.state == WorkInfo.State.ENQUEUED }
     val text = when {
         pending.isEmpty() && store.lastDeliveredTs > 0 -> "Enviada ✓ ${ago(store.lastDeliveredTs)}"
         pending.isEmpty() -> return
-        running -> "Preparando y subiendo…"
+        running -> null // lo cuentan las barras
         queued -> "Pendiente: se reintenta sola cuando haya conexión"
         else -> "No se pudo enviar"
     }
@@ -223,7 +250,18 @@ private fun SendStatus(store: Store) {
         thumb?.let {
             Image(it.asImageBitmap(), "Tu última foto", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
         }
-        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (text != null) Text(text, style = MaterialTheme.typography.bodySmall)
+            else active.forEach {
+                val percent = it.progress.getInt(SendWorker.PROGRESS_PERCENT, -1)
+                val label = when {
+                    percent < 0 -> "Preparando…"
+                    it.progress.getBoolean(SendWorker.PROGRESS_COMPRESSING, false) -> "Comprimiendo video…"
+                    else -> "Subiendo…"
+                }
+                ProgressLine(label, percent)
+            }
+        }
         if (pending.isNotEmpty() && !running) TextButton(onClick = {
             pending.forEach { Scheduler.send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE) }
         }) { Text("Reintentar") }

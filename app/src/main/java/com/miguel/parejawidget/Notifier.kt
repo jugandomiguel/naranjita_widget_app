@@ -31,9 +31,12 @@ object Notifier {
         NotificationManagerCompat.from(ctx).notify(id, n)
     }
 
-    fun sending(ctx: Context): android.app.Notification =
+    /** [percent] negativo = todavía no se sabe cuánto falta. */
+    fun sending(ctx: Context, compressing: Boolean, percent: Int): android.app.Notification =
         NotificationCompat.Builder(ctx, SEND).setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Enviando video 🎥").setProgress(0, 0, true).setOngoing(true).build()
+            .setContentTitle("Enviando video 🎥")
+            .setContentText(if (percent < 0) "Preparando…" else "${if (compressing) "Comprimiendo" else "Subiendo"} $percent %")
+            .setProgress(100, maxOf(percent, 0), percent < 0).setOngoing(true).setOnlyAlertOnce(true).build()
 
     fun remind(ctx: Context) {
         val i = Intent(ctx, MainActivity::class.java).putExtra("shoot", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

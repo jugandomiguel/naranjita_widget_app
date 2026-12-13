@@ -14,7 +14,8 @@ class InstallResultReceiver : BroadcastReceiver() {
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Updater.installStatus.value = "Confirma la instalación (si no sale el diálogo, toca la notificación)"
             @Suppress("DEPRECATION")
-            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                ?: run { Updater.busy.value = false; return }
             confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try { context.startActivity(confirm) } catch (_: Exception) {}
             Notifier.confirmUpdate(context, confirm)
@@ -22,6 +23,7 @@ class InstallResultReceiver : BroadcastReceiver() {
             val reason = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "código $status"
             Log.w("Naranjita", "Falló la instalación: $reason")
             Updater.installStatus.value = "No se pudo instalar: $reason"
+            Updater.busy.value = false
         }
     }
 }

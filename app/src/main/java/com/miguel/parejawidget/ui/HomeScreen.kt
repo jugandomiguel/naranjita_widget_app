@@ -2,6 +2,8 @@ package com.miguel.parejawidget.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -17,7 +19,6 @@ import kotlinx.coroutines.launch
 fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
     // Cambia cuando llega o se elige una foto de perfil, para volver a leerlas.
     var avatarVersion by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) {
@@ -35,13 +36,16 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         onDispose { reg?.remove() }
     }
     val tabs = listOf("Foto", "Notas", "Galería", "Ajustes")
+    val pager = rememberPagerState { tabs.size }
     Column(Modifier.fillMaxSize()) {
-        TabRow(tab) { tabs.forEachIndexed { i, t -> Tab(tab == i, { tab = i }, text = { Text(t) }) } }
-        when (tab) {
+        TabRow(pager.currentPage) {
+            tabs.forEachIndexed { i, t -> Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) }) }
+        }
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page -> when (page) {
             0 -> PhotoTab(store, shootOnStart)
             1 -> NotesTab()
             2 -> GalleryTab(avatarVersion)
             else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
-        }
+        } }
     }
 }

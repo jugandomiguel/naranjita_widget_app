@@ -16,15 +16,16 @@ import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.cancellation.CancellationException
 
 object Videos {
     const val MAX_SECONDS = 30
@@ -57,7 +58,7 @@ object Videos {
 
     /** MP4 H.264 a 720p con los primeros [MAX_SECONDS] segundos. */
     @OptIn(UnstableApi::class)
-    suspend fun compress(ctx: Context, src: File, out: File) {
+    suspend fun compress(ctx: Context, src: File, out: File, onProgress: suspend (Int) -> Unit = {}) {
         val height = targetHeight(src)
         val media = MediaItem.Builder().setUri(Uri.fromFile(src)).setClippingConfiguration(
             MediaItem.ClippingConfiguration.Builder().setEndPositionMs(MAX_SECONDS * 1000L).build(),
@@ -70,23 +71,33 @@ object Videos {
             .build()
         // Transformer exige un hilo con Looper.
         withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                val transformer = Transformer.Builder(ctx)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264)
-                    .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                    .setEncoderFactory(
-                        DefaultEncoderFactory.Builder(ctx)
-                            .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(BITRATE).build())
-                            .build(),
-                    )
-                    .addListener(object : Transformer.Listener {
-                        override fun onCompleted(composition: Composition, exportResult: ExportResult) = cont.resume(Unit)
-                        override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) =
-                            cont.resumeWithException(exportException)
-                    })
-                    .build()
-                transformer.start(composition, out.path)
-                cont.invokeOnCancellation { android.os.Handler(android.os.Looper.getMainLooper()).post { transformer.cancel() } }
+            val done = CompletableDeferred<Unit>()
+            val transformer = Transformer.Builder(ctx)
+                .setVideoMimeType(MimeTypes.VIDEO_H264)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .setEncoderFactory(
+                    DefaultEncoderFactory.Builder(ctx)
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(BITRATE).build())
+                        .build(),
+                )
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, exportResult: ExportResult) { done.complete(Unit) }
+                    override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                        done.completeExceptionally(exportException)
+                    }
+                })
+                .build()
+            transformer.start(composition, out.path)
+            try {
+                val progress = ProgressHolder()
+                while (!done.isCompleted) {
+                    if (transformer.getProgress(progress) == Transformer.PROGRESS_STATE_AVAILABLE) onProgress(progress.progress)
+                    withTimeoutOrNull(500) { done.join() }
+                }
+                done.await()
+            } catch (e: CancellationException) {
+                transformer.cancel()
+                throw e
             }
         }
     }

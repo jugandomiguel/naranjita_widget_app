@@ -1,6 +1,9 @@
 package com.miguel.parejawidget.widget
 
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -14,6 +17,7 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -32,13 +36,32 @@ import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.NOTE_COLORS
 import com.miguel.parejawidget.data.ago
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * Glance deja viva la composición un rato y `updateAll` solo la recompone: lo que se lea fuera de ella queda
+ * viejo. Por eso cada widget lee sus archivos dentro y vuelve a leerlos cuando cambia este contador.
+ */
+private val version = MutableStateFlow(0)
+
+suspend fun refreshPhotoWidget(context: Context) {
+    version.update { it + 1 }
+    PhotoWidget().updateAll(context)
+}
+
+suspend fun refreshNotesWidget(context: Context) {
+    version.update { it + 1 }
+    NotesWidget().updateAll(context)
+}
 
 class PhotoWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val bmp = LocalFiles.partnerThumb(context)
-        val ts = LocalFiles.partnerTs(context)
-        val video = LocalFiles.partnerIsVideo(context)
         provideContent {
+            val v by version.collectAsState()
+            val bmp = remember(v) { LocalFiles.partnerThumb(context) }
+            val ts = remember(v) { LocalFiles.partnerTs(context) }
+            val video = remember(v) { LocalFiles.partnerIsVideo(context) }
             Box(
                 GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFE91E63)))
                     .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),
@@ -71,8 +94,9 @@ class PhotoWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class NotesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val notes = LocalFiles.readNotes(context).take(4)
         provideContent {
+            val v by version.collectAsState()
+            val notes = remember(v) { LocalFiles.readNotes(context).take(4) }
             Column(
                 GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFFFFDE7))).padding(8.dp)
                     .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),

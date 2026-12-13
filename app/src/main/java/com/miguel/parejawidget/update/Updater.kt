@@ -27,6 +27,10 @@ data class RemoteVersion(
 object Updater {
     /** Lo que pasa después de entregar el APK al instalador; lo actualiza [InstallResultReceiver]. */
     val installStatus = MutableStateFlow("")
+    /** Desde que empieza la descarga hasta que falla o la app se reinicia actualizada: bloquea el botón. */
+    val busy = MutableStateFlow(false)
+    /** Porcentaje descargado; -1 si no se conoce el tamaño; null si no hay descarga. */
+    val downloadPercent = MutableStateFlow<Int?>(null)
 
     private fun get(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
@@ -54,10 +58,41 @@ object Updater {
         remote.takeIf { it.versionCode > installedCode }
     }
 
-    /** Descarga el APK, comprueba el SHA-256 y lo entrega a PackageInstaller. */
+    /** Descarga el APK, comprueba el SHA-256 y lo entrega a PackageInstaller. Si ya hay uno en marcha no hace nada. */
     suspend fun downloadAndInstall(context: Context, v: RemoteVersion) = withContext(Dispatchers.IO) {
+        if (!busy.compareAndSet(expect = false, update = true)) return@withContext
+        installStatus.value = ""
+        try {
+            install(context, v)
+        } catch (e: Exception) {
+            busy.value = false
+            installStatus.value = "No se pudo actualizar: ${e.message}"
+        } finally {
+            downloadPercent.value = null
+        }
+    }
+
+    private fun download(url: String, target: File) {
+        downloadPercent.value = -1
+        val connection = get(url)
+        val total = connection.contentLengthLong
+        var read = 0L
+        connection.inputStream.use { i ->
+            target.outputStream().use { o ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val n = i.read(buffer); if (n < 0) break
+                    o.write(buffer, 0, n); read += n
+                    if (total > 0) downloadPercent.value = (read * 100 / total).toInt()
+                }
+            }
+        }
+    }
+
+    private fun install(context: Context, v: RemoteVersion) {
         val apk = File(context.cacheDir, "update-${v.versionCode}.apk")
-        get(v.apkUrl).inputStream.use { i -> apk.outputStream().use { o -> i.copyTo(o) } }
+        download(v.apkUrl, apk)
+        downloadPercent.value = null
         val digest = MessageDigest.getInstance("SHA-256")
         apk.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; digest.update(b, 0, n) } }
         val hex = digest.digest().joinToString("") { "%02x".format(it) }

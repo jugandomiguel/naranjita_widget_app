@@ -64,6 +64,7 @@ private fun ProfilePhoto(store: Store, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var avatar by remember { mutableStateOf(LocalFiles.avatar(ctx, true)) }
     var error by remember { mutableStateOf("") }
+    var uploading by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -74,7 +75,9 @@ private fun ProfilePhoto(store: Store, onChanged: () -> Unit) {
             avatar = LocalFiles.avatar(ctx, true)
             store.avatarUploaded = false
             onChanged()
+            uploading = true
             runCatching { Cloud.saveProfile(ctx, jpeg) }
+                .also { uploading = false }
                 .onSuccess { store.avatarUploaded = true }
                 .onFailure { error = "No se pudo compartir todavía; se reintenta al abrir la app (${it.message})" }
         }
@@ -85,5 +88,6 @@ private fun ProfilePhoto(store: Store, onChanged: () -> Unit) {
             Text("Cambiar mi foto de perfil")
         }
     }
+    if (uploading) ProgressLine("Subiendo tu foto de perfil…", -1)
     if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall)
 }

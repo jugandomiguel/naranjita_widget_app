@@ -1,5 +1,6 @@
 package com.miguel.parejawidget.ui
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Size
@@ -75,14 +76,18 @@ private fun GalleryCell(p: GalleryPhoto, avatar: Bitmap?) {
     val thumb by produceState<Bitmap?>(null, p.uri) {
         value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
     }
-    Box(Modifier.aspectRatio(1f).clickable {
-        val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, if (p.video) "video/mp4" else "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        runCatching { ctx.startActivity(view) }
-    }) {
+    Box(Modifier.aspectRatio(1f).clickable { openMedia(ctx, p) }) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
         Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
+}
+
+/** Abre la foto o el video en el visor del teléfono. */
+fun openMedia(ctx: Context, p: GalleryPhoto) {
+    val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, if (p.video) "video/mp4" else "image/jpeg")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { ctx.startActivity(view) }
 }
 
 /** Marca de video; el fondo oscuro la mantiene visible sobre imágenes claras. */

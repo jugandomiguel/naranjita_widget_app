@@ -3,7 +3,6 @@ package com.miguel.parejawidget.work
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.util.Log
-import androidx.glance.appwidget.updateAll
 import androidx.work.*
 import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.Notifier
@@ -12,8 +11,8 @@ import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.Videos
 import com.miguel.parejawidget.update.Updater
-import com.miguel.parejawidget.widget.NotesWidget
-import com.miguel.parejawidget.widget.PhotoWidget
+import com.miguel.parejawidget.widget.refreshNotesWidget
+import com.miguel.parejawidget.widget.refreshPhotoWidget
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import java.util.Calendar
@@ -31,8 +30,8 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             Cloud.syncNotes(applicationContext)
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
             runCatching { Cloud.syncProfiles(applicationContext) }
-            PhotoWidget().updateAll(applicationContext)
-            NotesWidget().updateAll(applicationContext)
+            refreshPhotoWidget(applicationContext)
+            refreshNotesWidget(applicationContext)
             autoUpdate(s)
             Result.success()
         } catch (e: Exception) { Result.retry() }
@@ -48,6 +47,16 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 }
 
 class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    private var shown: Pair<Boolean, Int>? = null
+
+    /** Publica el avance para la barra de la pestaña Foto y, si es video, la de la notificación. */
+    private suspend fun report(video: Boolean, compressing: Boolean, percent: Int) {
+        if (shown == compressing to percent) return
+        shown = compressing to percent
+        setProgress(workDataOf(PROGRESS_COMPRESSING to compressing, PROGRESS_PERCENT to percent))
+        if (video) runCatching { setForeground(foreground(compressing, percent)) }
+    }
+
     override suspend fun doWork(): Result {
         val input = File(inputData.getString("path") ?: return Result.failure())
         val id = inputData.getString("id") ?: return Result.failure()
@@ -55,10 +64,10 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         val s = Store(applicationContext)
         return try {
             // Sin primer plano Android corta los trabajos largos; si no lo permite ahora, se intenta igual.
-            if (video) runCatching { setForeground(foreground()) }
+            if (video) runCatching { setForeground(foreground(true, -1)) }
             val file = if (video) prepareVideo(s, input.parentFile!!, id) else input
             if (file == null || !file.exists()) return Result.success()
-            Cloud.send(applicationContext, file, id, video)
+            Cloud.send(applicationContext, file, id, video) { report(video, false, it) }
             s.lastDeliveredTs = System.currentTimeMillis()
             file.delete(); s.forgetSend(id); Result.success()
         } catch (e: CancellationException) {
@@ -77,7 +86,7 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             if (!source.exists()) return null
             val tmp = File(dir, "$id.tmp")
             tmp.delete()
-            Videos.compress(applicationContext, source, tmp)
+            Videos.compress(applicationContext, source, tmp) { report(true, true, it) }
             check(tmp.renameTo(out)) { "no se pudo guardar el video comprimido" }
             s.setUploaded(id, 0)
         }
@@ -89,8 +98,13 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         return out
     }
 
-    private fun foreground() =
-        ForegroundInfo(3, Notifier.sending(applicationContext), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    private fun foreground(compressing: Boolean, percent: Int) = ForegroundInfo(
+        3, Notifier.sending(applicationContext, compressing, percent), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
+    companion object {
+        const val PROGRESS_COMPRESSING = "compressing"
+        const val PROGRESS_PERCENT = "percent"
+    }
 }
 
 class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
