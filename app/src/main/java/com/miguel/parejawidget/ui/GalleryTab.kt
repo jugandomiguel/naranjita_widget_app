@@ -1,0 +1,97 @@
+package com.miguel.parejawidget.ui
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.util.Size
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.miguel.parejawidget.data.GalleryPhoto
+import com.miguel.parejawidget.data.LocalFiles
+import com.miguel.parejawidget.data.dayLabel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun GalleryTab(avatarVersion: Int) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var photos by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
+    val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
+    val partner = remember(avatarVersion) { LocalFiles.avatar(ctx, false) }
+    // Al volver del visor (donde se puede borrar) se vuelve a leer.
+    LifecycleResumeEffect(Unit) {
+        val job = scope.launch { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
+        onPauseOrDispose { job.cancel() }
+    }
+    val list = photos ?: return
+    if (list.isEmpty()) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay fotos") }
+        return
+    }
+    val days = remember(list) {
+        val now = System.currentTimeMillis()
+        list.groupBy { dayLabel(it.ts, now) }
+    }
+    LazyVerticalGrid(
+        GridCells.Fixed(3), Modifier.fillMaxSize().padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        days.forEach { (day, group) ->
+            item(key = day, span = { GridItemSpan(maxLineSpan) }) {
+                Text(day, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
+            }
+            items(group, key = { it.uri.toString() }) { p ->
+                GalleryCell(p, if (p.sent) me else partner)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GalleryCell(p: GalleryPhoto, avatar: Bitmap?) {
+    val ctx = LocalContext.current
+    val thumb by produceState<Bitmap?>(null, p.uri) {
+        value = withContext(Dispatchers.IO) { runCatching { ctx.contentResolver.loadThumbnail(p.uri, Size(360, 360), null) }.getOrNull() }
+    }
+    Box(Modifier.aspectRatio(1f).clickable {
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(p.uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching { ctx.startActivity(view) }
+    }) {
+        thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+    }
+}
+
+/** Círculo con la foto de perfil; sin foto, la inicial. */
+@Composable
+fun Avatar(bmp: Bitmap?, name: String, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary).border(1.5.dp, Color.White, CircleShape),
+        Alignment.Center,
+    ) {
+        if (bmp != null) Image(bmp.asImageBitmap(), name, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        else Text(name.take(1), color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}

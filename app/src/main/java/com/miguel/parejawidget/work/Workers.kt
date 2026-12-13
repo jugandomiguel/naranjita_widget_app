@@ -26,6 +26,8 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         return try {
             Cloud.fetchNewPhotos(applicationContext)
             Cloud.syncNotes(applicationContext)
+            // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
+            runCatching { Cloud.syncProfiles(applicationContext) }
             PhotoWidget().updateAll(applicationContext)
             NotesWidget().updateAll(applicationContext)
             autoUpdate(s)

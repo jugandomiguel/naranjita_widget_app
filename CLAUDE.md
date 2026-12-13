@@ -15,7 +15,9 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 |---|---|
 | `MainActivity.kt`, `ParejaApp.kt` | Arranque, tema, caché de Firestore (20 MB), programa los workers |
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
-| `ui/HomeScreen.kt` | Pestañas Foto, Notas, Galería, Ajustes; estado del envío; tarjeta de actualización |
+| `ui/HomeScreen.kt` | Pestañas y escucha de fotos de perfil |
+| `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
+| `data/Dates.kt` | Fecha desde el nombre de archivo y encabezados de la galería |
 | `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, notas |
 | `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`), caché de notas |
 | `crypto/Crypto.kt` | AES-256-GCM, troceado, formato del QR (`pw1.<coupleId>.<clave>`) |
@@ -53,6 +55,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   depende del `coupleId` secreto del QR; el contenido va cifrado de extremo a extremo.
 - La clave AES se guarda envuelta (`Store.key` migra la antigua sin envolver).
 
+- Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
+
 ## Estado
 
 - [x] Emparejamiento QR, fotos, notas, widgets, recordatorios; probado en teléfono + emulador
@@ -60,11 +64,17 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - [x] 0.1.2 clave en Keystore y estado de envío; 0.1.3 arreglo del botón de actualizar
 - [x] 0.1.4 pestaña Galería y Firestore como buzón
 
+- [x] 0.2.0 (enviar desde la galería, fotos de perfil, galería por fechas): publicada; reglas actualizadas en la consola
+
 ## Pendiente
+
+Plan aprobado: `~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md`.
+
+- [ ] 0.3.0 videos (720p, 30 s; el original se queda en el emisor, opción apagable)
+- [ ] 0.4.0 dibujos tipo Noteit (reemplazan las notas de texto)
 
 - [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
 - [ ] Instalar y emparejar en el teléfono de la pareja
 - [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
       (p. ej. Cloudflare Workers)
-- [ ] Idea: enviar fotos desde la galería, no solo desde la cámara

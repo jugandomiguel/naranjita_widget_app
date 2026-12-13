@@ -106,6 +106,37 @@ object Cloud {
     fun listenPhotos(ctx: Context, onDocs: (List<DocumentSnapshot>) -> Unit): ListenerRegistration =
         photosQuery(ctx).addSnapshotListener { snap, _ -> snap?.let { onDocs(it.documents) } }
 
+    // ---------- Fotos de perfil ----------
+
+    suspend fun saveProfile(ctx: Context, jpeg: ByteArray) {
+        val s = Store(ctx); ensureAuth()
+        val enc = Crypto.encrypt(s.key!!, jpeg, "profile:${s.deviceId}")
+        couple(s).collection("profiles").document(s.deviceId)
+            .set(mapOf("enc" to Blob.fromBytes(enc), "ts" to System.currentTimeMillis())).await()
+    }
+
+    /** El perfil de la pareja es el más reciente que no sea el propio (al reinstalar cambia el id). */
+    private fun savePartnerAvatar(ctx: Context, docs: List<DocumentSnapshot>) {
+        val s = Store(ctx); val key = s.key ?: return
+        val d = docs.filter { it.id != s.deviceId }.maxByOrNull { it.getLong("ts") ?: 0 } ?: return
+        runCatching {
+            LocalFiles.saveAvatar(ctx, false, Crypto.decrypt(key, d.getBlob("enc")!!.toBytes(), "profile:${d.id}"))
+        }
+    }
+
+    suspend fun syncProfiles(ctx: Context) {
+        if (!Store(ctx).paired) return
+        ensureAuth()
+        savePartnerAvatar(ctx, couple(Store(ctx)).collection("profiles").get().await().documents)
+    }
+
+    fun listenProfiles(ctx: Context, onChange: () -> Unit): ListenerRegistration =
+        couple(Store(ctx)).collection("profiles").addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            savePartnerAvatar(ctx, snap.documents)
+            onChange()
+        }
+
     // ---------- Notas ----------
 
     private fun decodeNotes(ctx: Context, docs: List<DocumentSnapshot>): List<Note> {

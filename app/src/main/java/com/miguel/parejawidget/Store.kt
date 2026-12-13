@@ -46,6 +46,9 @@ class Store(ctx: Context) {
         p.edit().putStringSet("done", s).apply()
     }
 
+    var avatarUploaded: Boolean
+        get() = p.getBoolean("avatarUp", true)
+        set(v) = p.edit().putBoolean("avatarUp", v).apply()
     var reminderHours: Int
         get() = p.getInt("remind", 6)
         set(v) = p.edit().putInt("remind", v).apply()

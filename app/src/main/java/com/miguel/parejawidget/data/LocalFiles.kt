@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
@@ -25,7 +26,7 @@ fun ago(ts: Long): String {
     return when { m < 1 -> "ahora"; m < 60 -> "hace $m min"; m < 1440 -> "hace ${m / 60} h"; else -> "hace ${m / 1440} d" }
 }
 
-data class GalleryPhoto(val uri: Uri, val sent: Boolean)
+data class GalleryPhoto(val uri: Uri, val sent: Boolean, val ts: Long)
 
 object LocalFiles {
     private fun dir(ctx: Context) = File(ctx.filesDir, "partner").apply { mkdirs() }
@@ -61,18 +62,56 @@ object LocalFiles {
     fun gallery(ctx: Context): List<GalleryPhoto> = buildList {
         ctx.contentResolver.query(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
-            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?", arrayOf("Pictures/Naranjita%"),
-            "${MediaStore.Images.Media.DATE_ADDED} DESC",
+            arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.DATE_ADDED),
+            "${MediaStore.Images.Media.RELATIVE_PATH} = ?", arrayOf("Pictures/Naranjita/"), null,
         )?.use { c ->
-            while (c.moveToNext()) add(
-                GalleryPhoto(
-                    ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
-                    sent = c.getString(1).orEmpty().startsWith("naranjita_enviada_"),
-                ),
-            )
+            while (c.moveToNext()) {
+                val name = c.getString(1).orEmpty()
+                add(
+                    GalleryPhoto(
+                        ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c.getLong(0)),
+                        sent = name.startsWith("naranjita_enviada_"),
+                        ts = tsFromName(name) ?: (c.getLong(2) * 1000),
+                    ),
+                )
+            }
         }
+    }.sortedByDescending { it.ts }
+
+    // ---------- Fotos de perfil ----------
+
+    private fun avatarFile(ctx: Context, mine: Boolean) = File(ctx.filesDir, if (mine) "avatar_me.jpg" else "avatar_partner.jpg")
+    fun saveAvatar(ctx: Context, mine: Boolean, jpeg: ByteArray) = avatarFile(ctx, mine).writeBytes(jpeg)
+    fun avatar(ctx: Context, mine: Boolean): Bitmap? =
+        avatarFile(ctx, mine).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+    fun avatarBytes(ctx: Context): ByteArray? = avatarFile(ctx, true).takeIf { it.exists() }?.readBytes()
+    fun clearAvatars(ctx: Context) { avatarFile(ctx, true).delete(); avatarFile(ctx, false).delete() }
+
+    /** Un JPEG se envía tal cual; lo demás (PNG, HEIC…) se convierte, ya girado. */
+    fun readAsJpeg(ctx: Context, uri: Uri): ByteArray {
+        if (ctx.contentResolver.getType(uri) == "image/jpeg") {
+            return checkNotNull(ctx.contentResolver.openInputStream(uri)) { "no se pudo abrir" }.use { it.readBytes() }
+        }
+        return jpeg(decodeScaled(ctx, uri, 4096), 92)
     }
+
+    /** Recorte cuadrado centrado de 256 px para la foto de perfil. */
+    fun makeAvatar(ctx: Context, uri: Uri): ByteArray {
+        val bmp = decodeScaled(ctx, uri, 1024)
+        val side = minOf(bmp.width, bmp.height)
+        val square = Bitmap.createBitmap(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side)
+        return jpeg(Bitmap.createScaledBitmap(square, 256, 256, true), 85)
+    }
+
+    private fun decodeScaled(ctx: Context, uri: Uri, max: Int): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ctx.contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val long = maxOf(info.size.width, info.size.height)
+            if (long > max) decoder.setTargetSize(info.size.width * max / long, info.size.height * max / long)
+        }
+
+    private fun jpeg(bmp: Bitmap, quality: Int): ByteArray =
+        ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
 
     /** Miniatura JPEG de máx. 720 px, ya girada según EXIF (para widget y vista previa). */
     fun makeThumb(bytes: ByteArray): ByteArray {
