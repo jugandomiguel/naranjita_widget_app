@@ -1,8 +1,5 @@
 package com.miguel.parejawidget.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,12 +13,9 @@ import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.*
 import com.miguel.parejawidget.work.Scheduler
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Unit) {
+fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
     val ctx = LocalContext.current
     var showQr by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -66,12 +60,6 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Uni
         }
 
         Section("Pareja")
-        var name by remember { mutableStateOf(store.partnerName) }
-        OutlinedTextField(
-            name, { name = it.take(30); store.partnerName = name.trim() }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Nombre de tu pareja") }, supportingText = { Text("Solo se usa en este teléfono.") },
-        )
-        ProfilePhoto(store, onAvatarChanged)
         OutlinedButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Ocultar QR" else "Mostrar QR de emparejamiento") }
         if (showQr) QrCard(store)
         OutlinedButton(onClick = { confirm = true }) { Text("Desvincular pareja") }
@@ -137,38 +125,4 @@ private fun HourPicker(hour: Int, onPick: (Int) -> Unit) {
             (0..23).forEach { DropdownMenuItem({ Text("$it:00") }, { open = false; onPick(it) }) }
         }
     }
-}
-
-@Composable
-private fun ProfilePhoto(store: Store, onChanged: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var avatar by remember { mutableStateOf(LocalFiles.avatar(ctx, true)) }
-    var error by remember { mutableStateOf("") }
-    var uploading by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            error = ""
-            val jpeg = runCatching { withContext(Dispatchers.IO) { LocalFiles.makeAvatar(ctx, uri) } }
-                .getOrElse { error = "No se pudo leer esa imagen"; return@launch }
-            LocalFiles.saveAvatar(ctx, true, jpeg)
-            avatar = LocalFiles.avatar(ctx, true)
-            store.avatarUploaded = false
-            onChanged()
-            uploading = true
-            runCatching { Cloud.saveProfile(ctx, jpeg) }
-                .also { uploading = false }
-                .onSuccess { store.avatarUploaded = true }
-                .onFailure { error = "No se pudo compartir todavía; se reintenta al abrir la app (${it.message})" }
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Avatar(avatar, "Yo", 56.dp)
-        OutlinedButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-            Text("Cambiar mi foto de perfil")
-        }
-    }
-    if (uploading) ProgressLine("Subiendo tu foto de perfil…", -1)
-    if (error.isNotEmpty()) Text(error, style = MaterialTheme.typography.bodySmall)
 }

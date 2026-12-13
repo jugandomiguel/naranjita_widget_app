@@ -124,7 +124,7 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto) -> 
                 Text(
                     if (p.sent) "Tu $what"
                     else "${if (p.drawing) "Dibujo" else "Foto"} de " +
-                        if (p.former) "una pareja anterior" else Store(ctx).partnerName.ifBlank { "tu pareja" },
+                        if (p.former) "una pareja anterior" else Store(ctx).partnerDisplay.ifBlank { "tu pareja" },
                 )
             },
             confirmButton = { TextButton(onClick = { selected = null; onDraw(p) }) { Text("Dibujar encima") } },
@@ -143,7 +143,7 @@ fun MediaCell(p: GalleryPhoto, avatar: Bitmap?, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable(onClick = onClick)) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
-        val partnerName = remember { Store(ctx).partnerName.ifBlank { "Pareja" } }
+        val partnerName = remember { Store(ctx).partnerDisplay.ifBlank { "Pareja" } }
         val name = when { p.sent -> "Yo"; p.former -> "?"; else -> partnerName }
         Avatar(avatar, name, 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
@@ -172,6 +172,9 @@ fun Avatar(bmp: Bitmap?, name: String, size: Dp, modifier: Modifier = Modifier) 
         Alignment.Center,
     ) {
         if (bmp != null) Image(bmp.asImageBitmap(), name, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-        else Text(name.take(1), color = Color.White, style = MaterialTheme.typography.labelMedium)
+        else Text(
+            name.take(1), color = Color.White,
+            style = if (size > 56.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.labelMedium,
+        )
     }
 }

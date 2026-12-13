@@ -14,6 +14,7 @@ import com.miguel.parejawidget.data.GalleryPhoto
 import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.LocalFiles
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -21,7 +22,7 @@ import kotlinx.coroutines.withContext
 fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Cambia cuando llega o se elige una foto de perfil, para volver a leerlas.
+    // Cambia cuando cambia algo de los perfiles (foto o «Nosotros»), para volver a leerlos.
     var avatarVersion by remember { mutableIntStateOf(0) }
     // Cambia cuando llega una foto, video o dibujo.
     var mediaVersion by remember { mutableIntStateOf(0) }
@@ -32,7 +33,9 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         scope.launch {
             runCatching {
                 Cloud.ensureAuth()
-                profiles = Cloud.listenProfiles(ctx) { avatarVersion++ }
+                profiles = Cloud.listenProfiles(ctx) { docs ->
+                    scope.launch { if (withContext(Dispatchers.IO) { Cloud.savePartner(ctx, docs) }) avatarVersion++ }
+                }
                 // Mientras la app está abierta, escucha fichas nuevas en vivo, sea cual sea la pestaña.
                 photos = Cloud.listenPhotos(ctx) { docs ->
                     scope.launch {
@@ -43,16 +46,19 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
                     }
                 }
             }
-            // Si la foto propia se eligió cuando no se pudo subir, se reintenta al abrir.
-            if (!store.avatarUploaded) LocalFiles.avatarBytes(ctx)?.let {
-                runCatching { Cloud.saveProfile(ctx, it) }.onSuccess { store.avatarUploaded = true }
-            }
         }
         onDispose { profiles?.remove(); photos?.remove() }
     }
+    // Publica lo editado en «Nosotros», con una pausa para no subir cada letra; al abrir reintenta lo pendiente.
+    LaunchedEffect(avatarVersion) {
+        if (store.profileUploaded) return@LaunchedEffect
+        delay(1_000)
+        runCatching { Cloud.publishProfile(ctx) }
+    }
     val tabs = listOf(
         MenuTab(R.drawable.ic_home, "Foto"),
-        MenuTab(R.drawable.ic_gallery, "Galería"), MenuTab(R.drawable.ic_settings, "Ajustes"),
+        MenuTab(R.drawable.ic_gallery, "Galería"),
+        MenuTab(R.drawable.ic_us, "Nosotros"), MenuTab(R.drawable.ic_settings, "Ajustes"),
     )
     val pager = rememberPagerState { tabs.size }
     var status by remember { mutableStateOf("") }
@@ -77,10 +83,12 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     // Al enviar se muestra la pestaña Foto, que es donde se ve el avance.
     fun send(open: () -> Unit) { scope.launch { pager.scrollToPage(0) }; open() }
     Box(Modifier.fillMaxSize()) {
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page -> when (page) {
+        // Todas quedan armadas: cambiar de pestaña no vuelve a construirlas ni a leer la galería.
+        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1) { page -> when (page) {
             0 -> PhotoTab(store, status, { status = it }, mediaVersion)
             1 -> GalleryTab(mediaVersion, avatarVersion) { draw(it) }
-            else -> SettingsTab(store, onUnpaired) { avatarVersion++ }
+            2 -> UsTab(store, avatarVersion) { avatarVersion++ }
+            else -> SettingsTab(store, onUnpaired)
         } }
         FloatingMenu(
             tabs, pager.currentPage,
@@ -90,7 +98,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
                 MenuAction(R.drawable.ic_gallery, "Desde la galería") { send(sender.gallery) },
                 MenuAction(R.drawable.ic_draw, "Dibujar") { draw(null) },
             ),
-        ) { scope.launch { pager.animateScrollToPage(it) } }
+        ) { scope.launch { pager.scrollToPage(it) } }
         // Encima de todo, para que deslizar al dibujar no cambie de pestaña.
         if (drawing) Surface(Modifier.fillMaxSize()) { DrawScreen(store) { drawing = false } }
     }

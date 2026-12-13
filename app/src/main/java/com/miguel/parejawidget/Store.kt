@@ -3,6 +3,7 @@ package com.miguel.parejawidget
 import android.content.Context
 import com.miguel.parejawidget.crypto.KeyWrap
 import com.miguel.parejawidget.crypto.PairingCode
+import com.miguel.parejawidget.data.Profile
 import com.miguel.parejawidget.data.coupleTag
 import java.util.Base64
 import java.util.UUID
@@ -37,9 +38,10 @@ class Store(ctx: Context) {
         saveWrapped(key).putString("couple", coupleId).remove("key").apply()
     }
 
-    /** La foto de perfil propia se conserva y queda pendiente de subir a la pareja siguiente. */
+    /** La foto, el nombre y el cumpleaños propios se conservan y quedan pendientes de subir a la pareja siguiente. */
     fun unpair() = synchronized(Store) {
-        p.edit().remove("couple").remove("key").remove("wkey").remove("done").putBoolean("avatarUp", false).apply()
+        p.edit().remove("couple").remove("key").remove("wkey").remove("done").remove("partner").remove("seenNudge")
+            .putString("me", me.alone().toJson()).putBoolean("avatarUp", false).apply()
     }
 
     val partnerTag: String? get() = coupleId?.let(::coupleTag)
@@ -67,7 +69,8 @@ class Store(ctx: Context) {
     fun copyTs(id: String) = p.getLong("copy:$id", 0)
     fun setCopyTs(id: String, ts: Long) = p.edit().putLong("copy:$id", ts).apply()
     fun forgetSend(id: String) = p.edit().remove("up:$id").remove("copy:$id").apply()
-    var avatarUploaded: Boolean
+    /** Si la foto y los datos propios de «Nosotros» ya subieron (la clave guardada es la de antes). */
+    var profileUploaded: Boolean
         get() = p.getBoolean("avatarUp", true)
         set(v) = p.edit().putBoolean("avatarUp", v).apply()
     var reminderHours: Int
@@ -121,6 +124,30 @@ class Store(ctx: Context) {
     var partnerName: String
         get() = p.getString("partnerName", "")!!
         set(v) = p.edit().putString("partnerName", v).apply()
+
+    val me: Profile get() = Profile.fromJson(p.getString("me", "")!!)
+    var partner: Profile
+        get() = Profile.fromJson(p.getString("partner", "")!!)
+        private set(v) = p.edit().putString("partner", v.toJson()).apply()
+
+    /** Un cambio hecho aquí: queda pendiente de publicar. */
+    fun editMe(change: (Profile) -> Profile) = synchronized(Store) {
+        p.edit().putString("me", change(me).toJson()).putBoolean("avatarUp", false).apply()
+    }
+
+    /** Lo que publicó la pareja; de ahí se toma también lo compartido que sea más nuevo. */
+    fun receivePartner(profile: Profile) = synchronized(Store) {
+        partner = profile
+        p.edit().putString("me", me.adopt(profile).toJson()).apply()
+    }
+
+    /** El apodo puesto aquí o, si no hay, el nombre que se puso la pareja. */
+    val partnerDisplay: String get() = partnerName.ifBlank { partner.name }
+
+    /** El último «Pienso en ti» del que ya se avisó. */
+    var seenNudge: Long
+        get() = p.getLong("seenNudge", 0)
+        set(v) = p.edit().putLong("seenNudge", v).apply()
 
     private companion object
 }

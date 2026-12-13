@@ -5,6 +5,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** `naranjita_enviada_<ts>.jpg` / `naranjita_recibida_<ts>.jpg`; MediaStore puede añadir " (1)". */
@@ -38,6 +39,23 @@ fun <T> memories(items: List<T>, ts: (T) -> Long, now: Long, zone: ZoneId = Zone
         "Hace un mes" to today.minusMonths(1),
         "Hace un año" to today.minusYears(1),
     ).mapNotNull { (label, day) -> byDay[day]?.let { label to it } }
+}
+
+fun parseDay(day: String): LocalDate? = runCatching { LocalDate.parse(day) }.getOrNull()
+
+/** Días desde [day] (hoy = 0); null sin fecha o si es futura. */
+fun daysSince(day: String, today: LocalDate): Long? =
+    parseDay(day)?.let { ChronoUnit.DAYS.between(it, today) }?.takeIf { it >= 0 }
+
+/** Días que faltan para [day] (hoy = 0); null sin fecha o si ya pasó. */
+fun daysUntil(day: String, today: LocalDate): Long? =
+    parseDay(day)?.let { ChronoUnit.DAYS.between(today, it) }?.takeIf { it >= 0 }
+
+/** Días hasta que vuelva a caer esa fecha; el 29 de febrero cae el 28 en años no bisiestos. */
+fun daysUntilAnnual(day: String, today: LocalDate): Long? = parseDay(day)?.let {
+    var next = it.withYear(today.year)
+    if (next < today) next = it.withYear(today.year + 1)
+    ChronoUnit.DAYS.between(today, next)
 }
 
 /** Encabezado de la galería: Hoy, Ayer o la fecha (con año solo si no es el actual). */

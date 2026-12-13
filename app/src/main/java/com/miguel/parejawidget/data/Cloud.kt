@@ -15,10 +15,12 @@ import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
 import com.miguel.parejawidget.widget.refreshWidgets
 import com.miguel.parejawidget.work.Scheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 
@@ -126,7 +128,7 @@ object Cloud {
             }
             if (s.notifyIncoming && !s.wasNotified(d.id)) {
                 s.markNotified(d.id)
-                if (!MainActivity.visible) Notifier.received(ctx, kind, s.partnerName)
+                if (!MainActivity.visible) Notifier.received(ctx, kind, s.partnerDisplay)
             }
         }
         return photoLock.withLock {
@@ -192,35 +194,60 @@ object Cloud {
     fun listenPhotos(ctx: Context, onDocs: (List<DocumentSnapshot>) -> Unit): ListenerRegistration =
         photosQuery(ctx).addSnapshotListener { snap, _ -> snap?.let { onDocs(it.documents) } }
 
-    // ---------- Fotos de perfil ----------
+    // ---------- Perfiles (foto y «Nosotros») ----------
 
-    suspend fun saveProfile(ctx: Context, jpeg: ByteArray) {
-        val s = Store(ctx); ensureAuth()
-        val enc = Crypto.encrypt(s.key!!, jpeg, "profile:${s.deviceId}")
-        couple(s).collection("profiles").document(s.deviceId)
-            .set(mapOf("enc" to Blob.fromBytes(enc), "ts" to System.currentTimeMillis())).await()
+    /** Sube la foto y los datos propios. Sin conexión queda en cola de Firestore y se manda al volver. */
+    suspend fun publishProfile(ctx: Context): Unit = withContext(Dispatchers.IO) {
+        val s = Store(ctx); if (!s.paired) return@withContext
+        ensureAuth()
+        val key = s.key!!
+        val me = s.me
+        val avatar = LocalFiles.avatarBytes(ctx)
+        val data = mutableMapOf<String, Any>(
+            "info" to Blob.fromBytes(Crypto.encrypt(key, me.toJson().toByteArray(), "info:${s.deviceId}")),
+            "ts" to System.currentTimeMillis(),
+        )
+        avatar?.let { data["enc"] = Blob.fromBytes(Crypto.encrypt(key, it, "profile:${s.deviceId}")) }
+        couple(s).collection("profiles").document(s.deviceId).set(data).await()
+        // Si mientras tanto hubo otro cambio, sigue pendiente.
+        if (s.me == me && LocalFiles.avatarBytes(ctx).contentEquals(avatar)) s.profileUploaded = true
     }
 
     /** El perfil de la pareja es el más reciente que no sea el propio (al reinstalar cambia el id). */
-    private fun savePartnerAvatar(ctx: Context, docs: List<DocumentSnapshot>) {
-        val s = Store(ctx); val key = s.key ?: return
-        val d = docs.filter { it.id != s.deviceId }.maxByOrNull { it.getLong("ts") ?: 0 } ?: return
+    /** Devuelve si cambió la foto o los datos de la pareja. */
+    fun savePartner(ctx: Context, docs: List<DocumentSnapshot>): Boolean {
+        val s = Store(ctx); val key = s.key ?: return false
+        val d = docs.filter { it.id != s.deviceId }.maxByOrNull { it.getLong("ts") ?: 0 } ?: return false
+        var changed = false
         runCatching {
-            LocalFiles.saveAvatar(ctx, false, Crypto.decrypt(key, d.getBlob("enc")!!.toBytes(), "profile:${d.id}"))
+            d.getBlob("enc")?.let {
+                val jpeg = Crypto.decrypt(key, it.toBytes(), "profile:${d.id}")
+                if (!jpeg.contentEquals(LocalFiles.avatarBytes(ctx, false))) {
+                    LocalFiles.saveAvatar(ctx, false, jpeg); changed = true
+                }
+            }
         }
+        val info = runCatching {
+            d.getBlob("info")?.let { Profile.fromJson(String(Crypto.decrypt(key, it.toBytes(), "info:${d.id}"))) }
+        }.getOrNull() ?: return changed
+        if (info != s.partner) { s.receivePartner(info); changed = true }
+        // Solo «Pienso en ti» recientes: al vincular o reinstalar no se avisa de uno viejo.
+        if (info.nudge > s.seenNudge && System.currentTimeMillis() - info.nudge < 24 * 3_600_000L) {
+            s.seenNudge = info.nudge
+            if (s.notifyIncoming && !MainActivity.visible) Notifier.nudge(ctx, s.partnerDisplay)
+        }
+        return changed
     }
 
-    suspend fun syncProfiles(ctx: Context) {
-        if (!Store(ctx).paired) return
+    suspend fun syncProfiles(ctx: Context): Unit = withContext(Dispatchers.IO) {
+        val s = Store(ctx)
+        if (!s.paired) return@withContext
         ensureAuth()
-        savePartnerAvatar(ctx, couple(Store(ctx)).collection("profiles").get().await().documents)
+        savePartner(ctx, couple(s).collection("profiles").get().await().documents)
+        if (!s.profileUploaded) publishProfile(ctx)
     }
 
-    fun listenProfiles(ctx: Context, onChange: () -> Unit): ListenerRegistration =
-        couple(Store(ctx)).collection("profiles").addSnapshotListener { snap, _ ->
-            if (snap == null) return@addSnapshotListener
-            savePartnerAvatar(ctx, snap.documents)
-            onChange()
-        }
+    fun listenProfiles(ctx: Context, onDocs: (List<DocumentSnapshot>) -> Unit): ListenerRegistration =
+        couple(Store(ctx)).collection("profiles").addSnapshotListener { snap, _ -> snap?.let { onDocs(it.documents) } }
 
 }

@@ -48,6 +48,12 @@ object Notifier {
             PendingIntent.getActivity(ctx, 4, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
+    fun nudge(ctx: Context, partner: String) {
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        post(ctx, 5, INCOMING, "${partner.ifBlank { "Tu pareja" }} está pensando en ti 💗", "Toca para abrir Naranjita",
+            PendingIntent.getActivity(ctx, 5, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+
     fun remind(ctx: Context) {
         val i = Intent(ctx, MainActivity::class.java).putExtra("shoot", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         post(ctx, 1, REMIND, "💌 ¡Mándale una foto!", "Toca para tomarla y enviarla", PendingIntent.getActivity(ctx, 1, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

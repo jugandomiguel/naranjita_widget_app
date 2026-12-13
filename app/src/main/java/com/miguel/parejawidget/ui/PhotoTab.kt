@@ -60,7 +60,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
         Box(Modifier.fillMaxWidth().weight(1f)) {
         Card(Modifier.fillMaxSize()) {
             val last = latest
-            if (last == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de ${store.partnerName.ifBlank { "tu pareja" }} 💌") }
+            if (last == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de ${store.partnerDisplay.ifBlank { "tu pareja" }} 💌") }
             else Box(Modifier.fillMaxSize().clickable(enabled = last.video) {
                 scope.launch {
                     // La miniatura llega antes que el video completo.

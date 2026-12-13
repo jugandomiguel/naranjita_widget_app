@@ -15,7 +15,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 |---|---|
 | `MainActivity.kt`, `ParejaApp.kt` | Arranque, tema, caché de Firestore (20 MB), programa los workers |
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
-| `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
+| `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante, escucha en vivo (fotos y perfiles) y publicación del perfil |
+| `ui/UsTab.kt`, `data/Profile.kt` | Pestaña «Nosotros»: fotos, estado, «Pienso en ti», días juntos, cumpleaños y cuenta atrás |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
 | `ui/TextDialog.kt`, `data/Text.kt` | Escribir y reeditar textos: fuentes (`res/font`, licencias en `assets/licencias`), color y adorno |
@@ -104,13 +105,23 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Al probar la recepción cambiando `device`, el emulador ve como ajeno lo que envió y el otro teléfono aún no
   recogió: si lo descarga, lo borra de Firestore. Poner antes las bajadas en «Solo Wi‑Fi» y apagar el Wi‑Fi
   (`adb shell svc wifi disable`, usa datos móviles).
-- Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
+- Perfiles: `couples/{id}/profiles/{deviceId}` con `enc` (foto) e `info` (JSON de `Profile`, AAD `info:{deviceId}`), ambos
+  cifrados; el de la pareja es el más reciente que no sea el propio. Se sube entero cada vez (`publishProfile`).
+  Fecha de inicio y cuenta atrás son de los dos: vale el último cambio (`Profile.adopt`). Una app < 0.14.0 borra `info`
+  al cambiar su foto. «Pienso en ti» es la hora `nudge`; avisa si es nueva y de las últimas 24 h.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.13.1** (`main` y release al día). No queda ninguna función grande
+Publicada la **0.14.0** (`main` y release al día). No queda ninguna función grande
 pendiente: ver «Pendiente».
-Recién publicada, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
+**0.14.0** (pestaña «Nosotros», 2026-12-14): publicada tras probarla Miguel en «Naranjita Pruebas». Por la lentitud que
+notó, el pager deja las cuatro pestañas armadas, el perfil se descifra fuera del hilo de la interfaz y tocar un icono
+cambia al instante (el fundido no le gustó). «Pruebas» es compilación debug y va más lenta; para juzgar fluidez se
+compiló temporalmente con `isDebuggable=false` + R8. El teléfono de la pareja necesita actualizar para ver «Nosotros».
+Sin probar: el aviso de «Pienso en ti» con la app en segundo plano.
+Respaldo de la firma: `naranjita-firma.tar.gz.gpg` en la raíz del Drive de Miguel (subido el 2026-12-14); la contraseña
+la tiene Miguel. Abrir: `gpg -d naranjita-firma.tar.gz.gpg | tar tz`.
+Recién publicada la 0.13.0, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
 teléfono de su pareja no se sabe qué versión tiene.
 Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
 ajustes para después).
@@ -180,8 +191,7 @@ Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 
 Lo demás:
 
-- [ ] Respaldar `~/.config/parejawidget/` fuera de esta máquina (recomendado como lo primero; falta que Miguel
-      diga dónde guardarlo: USB o nube)
+- [x] Respaldar `~/.config/parejawidget/` fuera de esta máquina: cifrado en Drive (ver «Estado»)
 - [ ] A futuro (Miguel pidió dejarlo anotado, 2026-12-14): «Guardar copia del emparejamiento» en Ajustes, un
       archivo en Documentos **protegido con contraseña**, y «Restaurar copia» en la pantalla de inicio. Ver
       «Reinstalar».

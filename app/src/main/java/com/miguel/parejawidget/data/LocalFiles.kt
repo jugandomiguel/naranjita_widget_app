@@ -148,7 +148,7 @@ object LocalFiles {
     fun saveAvatar(ctx: Context, mine: Boolean, jpeg: ByteArray) = avatarFile(ctx, mine).writeBytes(jpeg)
     fun avatar(ctx: Context, mine: Boolean): Bitmap? =
         avatarFile(ctx, mine).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
-    fun avatarBytes(ctx: Context): ByteArray? = avatarFile(ctx, true).takeIf { it.exists() }?.readBytes()
+    fun avatarBytes(ctx: Context, mine: Boolean = true): ByteArray? = avatarFile(ctx, mine).takeIf { it.exists() }?.readBytes()
     fun clearPartnerAvatar(ctx: Context) { avatarFile(ctx, false).delete() }
 
     /** Un JPEG se envía tal cual; lo demás (PNG, HEIC…) se convierte, ya girado. */
