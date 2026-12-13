@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.GalleryPhoto
 import com.miguel.parejawidget.data.LocalFiles
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +45,7 @@ fun NotesTab(mediaVersion: Int, avatarVersion: Int, onDraw: (GalleryPhoto?) -> U
     selected?.let { d ->
         AlertDialog(
             onDismissRequest = { selected = null },
-            title = { Text(if (d.sent) "Tu dibujo" else "Dibujo de tu pareja") },
+            title = { Text(if (d.sent) "Tu dibujo" else "Dibujo de ${Store(ctx).partnerName.ifBlank { "tu pareja" }}") },
             confirmButton = { TextButton(onClick = { selected = null; scope.launch { onDraw(d) } }) { Text("Dibujar encima") } },
             dismissButton = { TextButton(onClick = { selected = null; openMedia(ctx, d) }) { Text("Ver") } },
         )

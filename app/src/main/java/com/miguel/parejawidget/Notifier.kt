@@ -10,14 +10,17 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.miguel.parejawidget.data.Kind
 
 object Notifier {
     private const val REMIND = "remind"
     private const val UPDATE = "update"
     private const val SEND = "send"
+    private const val INCOMING = "incoming"
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(INCOMING, "Lo que te mandan", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(REMIND, "Recordatorios de foto", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(SEND, "Envíos", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(UPDATE, "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT))
@@ -37,6 +40,13 @@ object Notifier {
             .setContentTitle("Enviando video 🎥")
             .setContentText(if (percent < 0) "Preparando…" else "${if (compressing) "Comprimiendo" else "Subiendo"} $percent %")
             .setProgress(100, maxOf(percent, 0), percent < 0).setOngoing(true).setOnlyAlertOnce(true).build()
+
+    fun received(ctx: Context, kind: Kind, partner: String) {
+        val what = when (kind) { Kind.PHOTO -> "una foto 💌"; Kind.VIDEO -> "un video 🎥"; Kind.DRAWING -> "un dibujo 🎨" }
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        post(ctx, 4, INCOMING, "${partner.ifBlank { "Tu pareja" }} te mandó $what", "Toca para verlo",
+            PendingIntent.getActivity(ctx, 4, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
 
     fun remind(ctx: Context) {
         val i = Intent(ctx, MainActivity::class.java).putExtra("shoot", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

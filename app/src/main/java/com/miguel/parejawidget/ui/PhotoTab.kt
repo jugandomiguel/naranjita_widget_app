@@ -26,7 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.miguel.parejawidget.BuildConfig
@@ -65,7 +65,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
         Box(Modifier.fillMaxWidth().weight(1f)) {
         Card(Modifier.fillMaxSize()) {
             val b = partner
-            if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de tu pareja 💌") }
+            if (b == null) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Aquí aparecerá la foto de ${store.partnerName.ifBlank { "tu pareja" }} 💌") }
             else Box(Modifier.fillMaxSize().clickable(enabled = partnerVideo) {
                 scope.launch {
                     // La miniatura llega antes que el video completo.
@@ -73,7 +73,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
                         LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == partnerTs }
                     }
                     if (saved != null) { onStatus(""); openMedia(ctx, saved) }
-                    else onStatus("El video todavía se está descargando")
+                    else onStatus(if (Kind.VIDEO in Cloud.waiting.value) "El video espera Wi‑Fi" else "El video todavía se está descargando")
                 }
             }) {
                 Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -88,6 +88,20 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
         val incoming by Cloud.incoming.collectAsState()
         incoming?.let {
             ProgressLine("Recibiendo ${it.kind.label}…", it.done * 100 / maxOf(it.total, 1))
+        }
+        val waiting by Cloud.waiting.collectAsState()
+        if (incoming == null && waiting.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            val what = when (waiting.singleOrNull()) {
+                Kind.PHOTO -> "Una foto"
+                Kind.VIDEO -> "Un video"
+                Kind.DRAWING -> "Un dibujo"
+                null -> "${waiting.size} archivos"
+            }
+            Text(
+                "$what ${if (waiting.size == 1) "espera" else "esperan"} Wi‑Fi",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = { Scheduler.downloadNow(ctx) }) { Text("Descargar ya") }
         }
         if (status.startsWith("Preparando")) ProgressLine(status, -1)
         else if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
@@ -191,14 +205,22 @@ private fun SendStatus(store: Store, modifier: Modifier) {
         justSent = left > 0
         if (justSent) { delay(left); justSent = false }
     }
+    // Esperando Wi‑Fi: en cola, con restricción de red sin límite y sin ella ahora mismo.
+    val needsWifi = works.any {
+        it.state == WorkInfo.State.ENQUEUED && it.constraints.requiredNetworkType == NetworkType.UNMETERED
+    } && isMetered(ctx)
     val text = when {
         pending.isEmpty() && justSent -> "Enviada ✓"
         pending.isEmpty() -> return
         running -> null // lo cuentan las barras
+        needsWifi -> "Esperando Wi‑Fi"
         queued -> "Pendiente: se reintenta sola cuando haya conexión"
         else -> "No se pudo enviar"
     }
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp) {
+    Surface(
+        modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(10.dp)) {
             thumb?.let {
                 Image(it.asImageBitmap(), "Tu última foto", Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
@@ -216,8 +238,8 @@ private fun SendStatus(store: Store, modifier: Modifier) {
                 }
             }
             if (pending.isNotEmpty() && !running) TextButton(onClick = {
-                pending.forEach { Scheduler.send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE) }
-            }) { Text("Reintentar") }
+                Scheduler.resendPending(ctx, force = needsWifi)
+            }) { Text(if (needsWifi) "Enviar ya" else "Reintentar") }
         }
     }
 }

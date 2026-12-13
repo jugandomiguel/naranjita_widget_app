@@ -18,10 +18,11 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante y escucha en vivo (fotos y perfiles) |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
-| `ui/Theme.kt` | Naranja sobre crema, formas redondeadas (solo claro) |
+| `ui/Theme.kt` | Naranja sobre crema o índigo oscuro, formas redondeadas; `themeMode` (Sistema/Claro/Oscuro) |
 | `ui/PhotoTab.kt`, `NotesTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
-| `data/Dates.kt` | Fecha desde el nombre de archivo y encabezados de la galería |
+| `data/Dates.kt` | Fecha desde el nombre de archivo, encabezados, recuerdos y horario del recordatorio |
+| `data/Network.kt` | Si la red actual es de uso medido |
 | `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, videos y dibujos |
 | `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`, `Pictures/Naranjita Notas`) |
 | `crypto/Crypto.kt` | AES-256-GCM, troceado, formato del QR (`pw1.<coupleId>.<clave>`) |
@@ -69,12 +70,19 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   depende del `coupleId` secreto del QR; el contenido va cifrado de extremo a extremo.
 - La clave AES se guarda envuelta (`Store.key` migra la antigua sin envolver).
 
+- Wi‑Fi y datos (0.6.0): por teléfono, para fotos/dibujos y videos, al subir y al bajar. Subida: restricción
+  `UNMETERED` en el worker. Bajada: `processPhotos` no pide los trozos y deja la ficha sin procesar; la miniatura
+  llega siempre. «Enviar ya» / «Descargar ya» fuerzan con la red que haya.
+- Al probar la recepción cambiando `device`, el emulador ve como ajeno lo que envió y tu teléfono aún no recogió:
+  si lo descarga, lo borra de Firestore. Poner antes las bajadas en «Solo Wi‑Fi» y apagar el Wi‑Fi
+  (`adb shell svc wifi disable`, usa datos móviles).
 - Fotos de perfil: `couples/{id}/profiles/{deviceId}` cifradas; la de la pareja es la más reciente que no sea la propia.
 
 ## Estado (2026-12-13)
 
-Publicada la **0.5.2**; `main` al día. Las tres etapas del plan
-`~/.claude/plans/ya-se-actualizo-quiero-humming-wombat-of-*.md` están hechas.
+Publicada la **0.5.2**. La **0.6.0** está en `main`, sin release: modo oscuro, recuerdos en la Galería,
+Wi‑Fi y datos, aviso al recibir, horario del recordatorio y nombre de la pareja. Falta que Miguel pida publicarla.
+Plan: `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye ajustes para después).
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
 - [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas
@@ -87,19 +95,14 @@ Publicada la **0.5.2**; `main` al día. Las tres etapas del plan
 
 ## Siguiente
 
-0.5.2 (probada en el emulador): «Enviada ✓» se ve solo 5 s tras la entrega (`SENT_NOTICE_MS`);
-«Pendiente» y «No se pudo enviar» siguen fijos.
-
-- [ ] Que Miguel confirme la 0.5.2 en su teléfono.
-
-No hay etapa en curso. La 0.5.1 (girar textos y emojis con dos dedos) está publicada: esperar a que Miguel la
-pruebe y diga qué falla o qué quiere. La 0.5.0 quedó confirmada en su teléfono («todo funciona perfecto»).
+Publicar la 0.6.0 cuando Miguel lo pida. Probado en el emulador salvo el **aviso al recibir** (no llegó nada
+pendiente que lo disparara) y la descarga con «Descargar ya»: confirmarlos en el teléfono.
 
 Por confirmar en el teléfono real:
 - Girar un texto y un emoji, y que el dibujo llegue igual. Si el imán a 0/90/180/270° (5°) estorba, ajustarlo
   en `snapAngle` (`data/Drawing.kt`).
 
-Ideas de diseño ofrecidas y no hechas: modo oscuro. El icono de la app y los widgets siguen como antes del rediseño.
+El icono de la app y los widgets siguen como antes del rediseño.
 
 Sin probar tampoco: «Guardar el video original» apagado, corte de red a mitad de envío/descarga de video, HDR y
 la barra de la foto de perfil.

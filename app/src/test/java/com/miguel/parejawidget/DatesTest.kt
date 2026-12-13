@@ -1,9 +1,13 @@
 package com.miguel.parejawidget
 
 import com.miguel.parejawidget.data.dayLabel
+import com.miguel.parejawidget.data.inHours
+import com.miguel.parejawidget.data.memories
 import com.miguel.parejawidget.data.tsFromName
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -17,6 +21,26 @@ class DatesTest {
         assertEquals("Ayer", dayLabel(at(2026, 12, 12, 23), now, ZoneOffset.UTC))
         assertEquals("3 de diciembre", dayLabel(at(2026, 12, 3, 12), now, ZoneOffset.UTC))
         assertEquals("31 de diciembre de 2025", dayLabel(at(2025, 12, 31, 12), now, ZoneOffset.UTC))
+    }
+
+    @Test fun recuerdos() {
+        val now = at(2026, 12, 13, 1)
+        val items = listOf(at(2026, 12, 6, 23), at(2026, 11, 13, 12), at(2025, 12, 13, 8), at(2026, 12, 7, 0), now)
+        assertEquals(
+            listOf("Hace una semana" to listOf(items[0]), "Hace un mes" to listOf(items[1]), "Hace un año" to listOf(items[2])),
+            memories(items, { it }, now, ZoneOffset.UTC),
+        )
+        assertEquals(emptyList<Pair<String, List<Long>>>(), memories(listOf(now), { it }, now, ZoneOffset.UTC))
+    }
+
+    @Test fun horario() {
+        assertTrue(inHours(9, 9, 21))
+        assertFalse(inHours(21, 9, 21))
+        assertFalse(inHours(8, 9, 21))
+        assertTrue(inHours(23, 22, 6))
+        assertTrue(inHours(5, 22, 6))
+        assertFalse(inHours(12, 22, 6))
+        assertTrue(inHours(3, 9, 9))
     }
 
     @Test fun fechaDelNombre() {

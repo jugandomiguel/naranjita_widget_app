@@ -2,12 +2,17 @@ package com.miguel.parejawidget
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,22 +24,52 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import com.miguel.parejawidget.ui.HomeScreen
 import com.miguel.parejawidget.ui.NaranjitaTheme
 import com.miguel.parejawidget.ui.PairingScreen
+import com.miguel.parejawidget.ui.ThemeMode
+import com.miguel.parejawidget.ui.isDark
+import com.miguel.parejawidget.ui.themeMode
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         val shoot = intent.getBooleanExtra("shoot", false)
+        themeMode = ThemeMode.of(Store(applicationContext).theme)
         setContent {
+            // Los iconos de las barras siguen al tema de la app, que puede no ser el del sistema.
+            val dark = isDark()
+            DisposableEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+                onDispose { }
+            }
             NaranjitaTheme {
-                Surface(Modifier.fillMaxSize().systemBarsPadding()) {
-                    val store = remember { Store(applicationContext) }
-                    var paired by remember { mutableStateOf(store.paired) }
-                    if (!paired) PairingScreen(store) { paired = true }
-                    else HomeScreen(store, shoot) { paired = false }
+                // El fondo llega detrás de las barras; el contenido no.
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.systemBarsPadding()) {
+                        val store = remember { Store(applicationContext) }
+                        var paired by remember { mutableStateOf(store.paired) }
+                        if (!paired) PairingScreen(store) { paired = true }
+                        else HomeScreen(store, shoot) { paired = false }
+                    }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
+    }
+
+    companion object {
+        /** Con la app en pantalla no hace falta avisar de lo que llega. */
+        @Volatile var visible = false
+            private set
     }
 
     fun openInstallPermission() = startActivity(

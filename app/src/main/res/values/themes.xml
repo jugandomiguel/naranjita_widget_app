@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- La app solo tiene tema claro: fondo crema también en las barras del sistema. -->
+    <!-- Arranque en claro (values-night tiene el oscuro). -->
     <style name="Theme.ParejaWidget" parent="@android:style/Theme.DeviceDefault.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

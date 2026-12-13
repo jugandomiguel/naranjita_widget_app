@@ -27,25 +27,57 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Uni
     var confirm by remember { mutableStateOf(false) }
     var hours by remember { mutableIntStateOf(store.reminderHours) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ProfilePhoto(store, onAvatarChanged)
-        var keep by remember { mutableStateOf(store.keepOriginalVideo) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Guardar el video original", style = MaterialTheme.typography.titleSmall)
-                Text("Al grabar desde la app. Apagado, solo se guarda la copia ligera que se envía.", style = MaterialTheme.typography.bodySmall)
-            }
-            Switch(keep, { keep = it; store.keepOriginalVideo = it })
-        }
-        Text("Recordatorio de foto (entre 9:00 y 21:00)", style = MaterialTheme.typography.titleSmall)
+        Section("Apariencia")
+        Text("Tema", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0 to "No", 2 to "2 h", 4 to "4 h", 8 to "8 h").forEach { (h, label) ->
+            ThemeMode.entries.forEach {
+                FilterChip(themeMode == it, { themeMode = it; store.theme = it.id }, { Text(it.label) })
+            }
+        }
+
+        Section("Wi‑Fi y datos")
+        NetworkRows(store, "Fotos y dibujos", video = false)
+        NetworkRows(store, "Videos", video = true)
+        var keep by remember { mutableStateOf(store.keepOriginalVideo) }
+        SwitchRow("Guardar el video original", "Al grabar desde la app. Apagado, solo se guarda la copia ligera que se envía.", keep) {
+            keep = it; store.keepOriginalVideo = it
+        }
+
+        Section("Avisos")
+        var notify by remember { mutableStateOf(store.notifyIncoming) }
+        SwitchRow("Avisar cuando llegue algo", "Con la app cerrada puede tardar 15 minutos o más.", notify) {
+            notify = it; store.notifyIncoming = it
+        }
+        Text("Recordatorio de foto", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0 to "No", 2 to "2 h", 4 to "4 h", 6 to "6 h", 8 to "8 h").forEach { (h, label) ->
                 FilterChip(hours == h, { hours = h; store.reminderHours = h; Scheduler.applyReminders(ctx) }, { Text(label) })
             }
         }
+        if (hours > 0) {
+            var from by remember { mutableIntStateOf(store.remindFrom) }
+            var to by remember { mutableIntStateOf(store.remindTo) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Entre las")
+                HourPicker(from) { from = it; store.remindFrom = it }
+                Text("y las")
+                HourPicker(to) { to = it; store.remindTo = it }
+            }
+        }
+
+        Section("Pareja")
+        var name by remember { mutableStateOf(store.partnerName) }
+        OutlinedTextField(
+            name, { name = it.take(30); store.partnerName = name.trim() }, Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("Nombre de tu pareja") }, supportingText = { Text("Solo se usa en este teléfono.") },
+        )
+        ProfilePhoto(store, onAvatarChanged)
         OutlinedButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Ocultar QR" else "Mostrar QR de emparejamiento") }
         if (showQr) QrCard(store)
-        OutlinedButton(onClick = { Scheduler.syncNow(ctx) }) { Text("Sincronizar ahora") }
         OutlinedButton(onClick = { confirm = true }) { Text("Desvincular pareja") }
+
+        Section("App")
+        OutlinedButton(onClick = { Scheduler.syncNow(ctx) }) { Text("Sincronizar ahora") }
         Text("Versión ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         Text("Si el widget tarda en actualizarse, quita a la app de la optimización de batería.", style = MaterialTheme.typography.bodySmall)
     }
@@ -56,6 +88,55 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit, onAvatarChanged: () -> Uni
         confirmButton = { TextButton(onClick = { store.unpair(); LocalFiles.clearAvatars(ctx); confirm = false; onUnpaired() }) { Text("Desvincular") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun SwitchRow(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(on, onChange)
+    }
+}
+
+/** Con qué red sube y baja un tipo de archivo. */
+@Composable
+private fun NetworkRows(store: Store, title: String, video: Boolean) {
+    val ctx = LocalContext.current
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    listOf(true to "Subir", false to "Bajar").forEach { (upload, label) ->
+        var wifi by remember { mutableStateOf(store.wifiOnly(video, upload)) }
+        fun set(v: Boolean) {
+            if (v == wifi) return
+            wifi = v
+            store.setWifiOnly(video, upload, v)
+            // Lo que ya estaba esperando se rige por el ajuste nuevo.
+            if (upload) Scheduler.resendPending(ctx) else Scheduler.syncNow(ctx)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, Modifier.width(48.dp), style = MaterialTheme.typography.bodySmall)
+            FilterChip(!wifi, { set(false) }, { Text("Wi‑Fi y datos") })
+            FilterChip(wifi, { set(true) }, { Text("Solo Wi‑Fi") })
+        }
+    }
+}
+
+@Composable
+private fun HourPicker(hour: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text("$hour:00") }
+        DropdownMenu(open, { open = false }) {
+            (0..23).forEach { DropdownMenuItem({ Text("$it:00") }, { open = false; onPick(it) }) }
+        }
+    }
 }
 
 @Composable

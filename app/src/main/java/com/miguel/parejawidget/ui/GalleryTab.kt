@@ -9,11 +9,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -27,9 +30,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.GalleryPhoto
 import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.dayLabel
+import com.miguel.parejawidget.data.memories
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,16 +44,25 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var photos by remember { mutableStateOf<List<GalleryPhoto>?>(null) }
+    // Los recuerdos incluyen los dibujos, que no salen en la cuadrícula.
+    var drawings by remember { mutableStateOf<List<GalleryPhoto>>(emptyList()) }
+    suspend fun load() = withContext(Dispatchers.IO) {
+        drawings = LocalFiles.drawings(ctx)
+        photos = LocalFiles.gallery(ctx)
+    }
     val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
     val partner = remember(avatarVersion) { LocalFiles.avatar(ctx, false) }
     // Al volver del visor (donde se puede borrar) se vuelve a leer.
     LifecycleResumeEffect(Unit) {
-        val job = scope.launch { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
+        val job = scope.launch { load() }
         onPauseOrDispose { job.cancel() }
     }
-    LaunchedEffect(mediaVersion) { photos = withContext(Dispatchers.IO) { LocalFiles.gallery(ctx) } }
+    LaunchedEffect(mediaVersion) { load() }
     val list = photos ?: return
-    if (list.isEmpty()) {
+    val past = remember(list, drawings) {
+        memories((list + drawings).sortedByDescending { it.ts }, { it.ts }, System.currentTimeMillis())
+    }
+    if (list.isEmpty() && past.isEmpty()) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Todavía no hay fotos") }
         return
     }
@@ -61,6 +75,20 @@ fun GalleryTab(mediaVersion: Int, avatarVersion: Int) {
         contentPadding = PaddingValues(bottom = MenuSpace),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (past.isNotEmpty()) item(key = "recuerdos", span = { GridItemSpan(maxLineSpan) }) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    past.forEach { (label, group) ->
+                        Text("$label · ${group.size}", style = MaterialTheme.typography.titleSmall)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            rowItems(group, key = { it.uri.toString() }) { p ->
+                                Box(Modifier.size(96.dp)) { MediaCell(p, if (p.sent) me else partner) { openMedia(ctx, p) } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         days.forEach { (day, group) ->
             item(key = day, span = { GridItemSpan(maxLineSpan) }) {
                 Text(day, Modifier.padding(start = 4.dp, top = 10.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall)
@@ -82,7 +110,8 @@ fun MediaCell(p: GalleryPhoto, avatar: Bitmap?, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small).clickable(onClick = onClick)) {
         thumb?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (p.video) PlayBadge(40.dp, Modifier.align(Alignment.Center))
-        Avatar(avatar, if (p.sent) "Yo" else "Pareja", 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+        val name = if (p.sent) "Yo" else remember { Store(ctx).partnerName.ifBlank { "Pareja" } }
+        Avatar(avatar, name, 28.dp, Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
 }
 

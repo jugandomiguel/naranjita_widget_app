@@ -73,5 +73,38 @@ class Store(ctx: Context) {
         get() = p.getLong("sent", 0)
         set(v) = p.edit().putLong("sent", v).apply()
 
+    /** "system", "light" o "dark". */
+    var theme: String
+        get() = p.getString("theme", "system")!!
+        set(v) = p.edit().putString("theme", v).apply()
+
+    private fun wifiKey(video: Boolean, upload: Boolean) =
+        "wifi:${if (upload) "up" else "down"}:${if (video) "video" else "photo"}"
+    /** Si las fotos y dibujos, o los videos, solo suben o bajan con una red sin límite de datos. */
+    fun wifiOnly(video: Boolean, upload: Boolean) = p.getBoolean(wifiKey(video, upload), false)
+    fun setWifiOnly(video: Boolean, upload: Boolean, v: Boolean) = p.edit().putBoolean(wifiKey(video, upload), v).apply()
+
+    var notifyIncoming: Boolean
+        get() = p.getBoolean("notifyIn", true)
+        set(v) = p.edit().putBoolean("notifyIn", v).apply()
+    /** Fichas de las que ya se avisó (una puede quedarse esperando Wi‑Fi y volver a procesarse). */
+    fun wasNotified(id: String) = p.getStringSet("told", emptySet())!!.contains(id)
+    fun markNotified(id: String) {
+        val s = p.getStringSet("told", emptySet())!!.toMutableList().apply { add(id) }.takeLast(200).toSet()
+        p.edit().putStringSet("told", s).apply()
+    }
+
+    var remindFrom: Int
+        get() = p.getInt("remindFrom", 9)
+        set(v) = p.edit().putInt("remindFrom", v).apply()
+    var remindTo: Int
+        get() = p.getInt("remindTo", 21)
+        set(v) = p.edit().putInt("remindTo", v).apply()
+
+    /** Cómo llamas a tu pareja en este teléfono; vacío = «tu pareja». */
+    var partnerName: String
+        get() = p.getString("partnerName", "")!!
+        set(v) = p.edit().putString("partnerName", v).apply()
+
     private companion object
 }

@@ -11,6 +11,7 @@ import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.Kind
 import com.miguel.parejawidget.data.LocalFiles
 import com.miguel.parejawidget.data.Videos
+import com.miguel.parejawidget.data.inHours
 import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.widget.refreshDrawingWidget
 import com.miguel.parejawidget.widget.refreshPhotoWidget
@@ -20,6 +21,8 @@ import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+private val unmetered = Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()
+private const val FORCE = "force"
 
 /** Cada ~15 min: trae fotos y dibujos nuevos, refresca widgets y (si está permitido) se actualiza sola. */
 class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
@@ -27,7 +30,7 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
         val s = Store(applicationContext)
         if (!s.paired) return Result.success()
         return try {
-            Cloud.fetchNewPhotos(applicationContext)
+            Cloud.fetchNewPhotos(applicationContext, inputData.getBoolean(FORCE, false))
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
             runCatching { Cloud.syncProfiles(applicationContext) }
             refreshPhotoWidget(applicationContext)
@@ -112,7 +115,8 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
 class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        if (Store(applicationContext).paired && hour in 9..21) Notifier.remind(applicationContext)
+        val s = Store(applicationContext)
+        if (s.paired && inHours(hour, s.remindFrom, s.remindTo)) Notifier.remind(applicationContext)
         return Result.success()
     }
 }
@@ -136,11 +140,31 @@ object Scheduler {
     fun syncNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).build())
 
+    /** «Descargar ya»: baja lo que esperaba Wi‑Fi, con la red que haya. */
+    fun downloadNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("download-now", ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).setInputData(workDataOf(FORCE to true)).build())
+
+    fun syncOnWifi(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-wifi", ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(unmetered).build())
+
     const val SEND_TAG = "send"
 
-    fun send(ctx: Context, photoId: String, path: String, policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP) = WorkManager.getInstance(ctx).enqueueUniqueWork(
-        "send-$photoId", policy,
-        OneTimeWorkRequestBuilder<SendWorker>().setConstraints(online).addTag(SEND_TAG)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .setInputData(workDataOf("id" to photoId, "path" to path)).build())
+    /** [force] = usar la red que haya aunque el ajuste pida Wi‑Fi. */
+    fun send(
+        ctx: Context, photoId: String, path: String,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, force: Boolean = false,
+    ) {
+        val video = File(path).extension in listOf("video", "mp4")
+        val wifi = !force && Store(ctx).wifiOnly(video, upload = true)
+        WorkManager.getInstance(ctx).enqueueUniqueWork(
+            "send-$photoId", policy,
+            OneTimeWorkRequestBuilder<SendWorker>().setConstraints(if (wifi) unmetered else online).addTag(SEND_TAG)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setInputData(workDataOf("id" to photoId, "path" to path)).build())
+    }
+
+    /** Vuelve a programar todo lo que sigue en el outbox: al reintentar o al cambiar los ajustes de red. */
+    fun resendPending(ctx: Context, force: Boolean = false) =
+        LocalFiles.outbox(ctx).listFiles().orEmpty().filter { it.extension != "tmp" }.distinctBy { it.nameWithoutExtension }
+            .forEach { send(ctx, it.nameWithoutExtension, it.path, ExistingWorkPolicy.REPLACE, force) }
 }

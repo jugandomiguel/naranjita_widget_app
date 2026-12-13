@@ -8,11 +8,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import com.miguel.parejawidget.MainActivity
+import com.miguel.parejawidget.Notifier
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.crypto.Chunker
 import com.miguel.parejawidget.crypto.Crypto
 import com.miguel.parejawidget.widget.refreshDrawingWidget
 import com.miguel.parejawidget.widget.refreshPhotoWidget
+import com.miguel.parejawidget.work.Scheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +40,8 @@ object Cloud {
     private val db get() = FirebaseFirestore.getInstance()
     private val photoLock = Mutex()
     val incoming = MutableStateFlow<Incoming?>(null)
+    /** Lo que no se ha descargado porque su ajuste pide Wi‑Fi. */
+    val waiting = MutableStateFlow<List<Kind>>(emptyList())
 
     suspend fun ensureAuth() {
         val a = FirebaseAuth.getInstance()
@@ -86,17 +91,20 @@ object Cloud {
         doc.set(data).await()
     }
 
-    suspend fun fetchNewPhotos(ctx: Context): Int {
+    /** Con [force] se baja todo aunque el ajuste pida Wi‑Fi. */
+    suspend fun fetchNewPhotos(ctx: Context, force: Boolean = false): Int {
         if (!Store(ctx).paired) return 0
         ensureAuth()
-        return processPhotos(ctx, photosQuery(ctx).get().await().documents)
+        return processPhotos(ctx, photosQuery(ctx).get().await().documents, force)
     }
 
     /**
      * Miniaturas primero (el widget cambia ya), luego los originales a la galería. Lo descargado se borra
      * de Firestore: es un buzón, así lo anterior pendiente entra en la siguiente consulta.
      */
-    suspend fun processPhotos(ctx: Context, docs: List<DocumentSnapshot>, onThumb: () -> Unit = {}): Int {
+    suspend fun processPhotos(
+        ctx: Context, docs: List<DocumentSnapshot>, force: Boolean = false, onThumb: () -> Unit = {},
+    ): Int {
         val s = Store(ctx); val key = s.key ?: return 0
         val fresh = docs.filter {
             it.getString("sender") != s.deviceId && !s.isProcessed(it.id) && it.getLong("ts") != null && partsOf(it) != null
@@ -116,16 +124,32 @@ object Cloud {
                 refreshPhotoWidget(ctx)
                 onThumb()
             }
+            if (s.notifyIncoming && !s.wasNotified(d.id)) {
+                s.markNotified(d.id)
+                if (!MainActivity.visible) Notifier.received(ctx, kind, s.partnerName)
+            }
         }
         return photoLock.withLock {
-            fresh.count {
-                !s.isProcessed(it.id) && try { download(ctx, s, key, it) } finally { incoming.value = null }
+            val held = mutableListOf<Kind>()
+            val count = fresh.count { d ->
+                if (s.isProcessed(d.id)) return@count false
+                val kind = Kind.of(d.getString("kind"))
+                // Se consulta antes de cada trozo: el Wi‑Fi puede caerse a media descarga.
+                val allowed = { force || !s.wifiOnly(kind == Kind.VIDEO, upload = false) || !isMetered(ctx) }
+                val done = try { allowed() && download(ctx, s, key, d, allowed) } finally { incoming.value = null }
+                if (!done && !allowed()) held += kind
+                done
             }
+            waiting.value = held
+            if (held.isNotEmpty()) Scheduler.syncOnWifi(ctx)
+            count
         }
     }
 
     /** Baja los trozos que falten (se conservan en caché si se corta), arma el archivo y lo guarda. */
-    private suspend fun download(ctx: Context, s: Store, key: ByteArray, d: DocumentSnapshot): Boolean {
+    private suspend fun download(
+        ctx: Context, s: Store, key: ByteArray, d: DocumentSnapshot, allowed: () -> Boolean,
+    ): Boolean {
         val n = partsOf(d)!!; val ts = d.getLong("ts")!!
         val kind = Kind.of(d.getString("kind"))
         val video = kind == Kind.VIDEO
@@ -136,6 +160,7 @@ object Cloud {
         refs.forEachIndexed { i, ref ->
             val part = File(dir, "$i")
             if (part.exists()) return@forEachIndexed
+            if (!allowed()) return false
             val bytes = ref.get(Source.SERVER).await().getBlob("data")?.toBytes() ?: return false // incompleta
             dir.mkdirs() // solo si de verdad hay algo que guardar
             File(dir, "$i.tmp").apply { writeBytes(bytes) }.renameTo(part)

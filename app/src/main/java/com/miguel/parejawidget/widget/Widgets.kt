@@ -19,6 +19,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
+import androidx.glance.color.ColorProvider as DayNight
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.ContentScale
@@ -95,13 +96,13 @@ class NotesWidget : GlanceAppWidget() {
             val v by version.collectAsState()
             val bmp = remember(v) { LocalFiles.drawingThumb(context) }
             Box(
-                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(ColorProvider(Color(0xFFFFFDE7)))
+                GlanceModifier.fillMaxSize().cornerRadius(20.dp).background(DayNight(day = Color(0xFFFFFDE7), night = Color(0xFF2B283C)))
                     .clickable(actionStartActivity(android.content.Intent(context, MainActivity::class.java))),
                 contentAlignment = Alignment.Center,
             ) {
                 if (bmp != null) Image(ImageProvider(bmp), "Dibujo de tu pareja", GlanceModifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else Text("Sin dibujos todavía 🎨", GlanceModifier.padding(12.dp),
-                    style = TextStyle(color = ColorProvider(Color.DarkGray), fontSize = 14.sp))
+                    style = TextStyle(color = DayNight(day = Color.DarkGray, night = Color(0xFFF4EFE9)), fontSize = 14.sp))
             }
         }
     }
