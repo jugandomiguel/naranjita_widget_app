@@ -58,6 +58,7 @@ fun PairingScreen(store: Store, onPaired: () -> Unit) {
                     .addOnFailureListener { error = "No se pudo escanear: ${it.message}" }
             }, Modifier.fillMaxWidth()) { Text("Unirme (escanear QR)") }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            RestoreBackup(store, onPaired)
         } else {
             Text("Pídele a tu pareja que abra la app, toque «Unirme» y escanee este código.")
             QrCard(store)

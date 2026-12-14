@@ -35,6 +35,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `data/LocalFiles.kt` | Miniaturas, outbox, MediaStore (`Pictures/Naranjita`, `Pictures/Naranjita Notas`) |
 | `crypto/Crypto.kt` | AES-256-GCM, troceado, formato del QR (`pw1.<coupleId>.<clave>`) |
 | `crypto/KeyWrap.kt` | Envuelve la clave de pareja con Android Keystore |
+| `data/Backup.kt`, `ui/BackupUi.kt` | Copia del emparejamiento cifrada con contraseña: guardar (Ajustes) y restaurar (inicio) |
 | `Store.kt` | SharedPreferences `pw`: pareja, clave envuelta (`wkey`), ids procesados, ajustes |
 | `data/Push.kt`, `work/PushService.kt` | Avisar a la pareja al enviar y despertar la recogida al recibir el aviso |
 | `push/worker.js` | Servidor de avisos en Cloudflare Workers; pruebas con `node --test` dentro de `push/` |
@@ -116,7 +117,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.16.0** (nombre «Naranjita» e icono nuevo). Antes, la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
+Publicada la **0.17.0** (copia del emparejamiento). Antes, la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
 («Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
 instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
 bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin
@@ -143,7 +144,7 @@ Respaldo de la firma **hecho y comprobado**: `naranjita-firma.tar.gz.gpg` en la 
 | Actualización atascada con Play Protect (0.14.1) | Publicada |
 | Widget más rápido con la app cerrada, aviso push (0.15.0) | Publicada |
 | Nombre «Naranjita» e icono (0.16.0) | Publicada |
-| Copia del emparejamiento con contraseña | A futuro |
+| Copia del emparejamiento con contraseña (0.17.0) | Publicada |
 
 Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
 ajustes para después).
@@ -166,6 +167,8 @@ Hecho:
   atasque).
 - El aviso push en la compilación release (solo se probó en «pruebas», sin R8): mandarse algo con la app cerrada.
 - El aviso tras horas en reposo; si tarda, mirar los ajustes de batería de XOS.
+- La copia del emparejamiento (0.17.0): guardarla en la app real, restaurar tras desinstalar (en pruebas), que
+  vuelva la foto de perfil, y que abra en la compilación release.
 
 **Aviso push: publicado en la 0.15.0 (2026-12-14).** Servidor en `https://naranjita-avisos.miguelyellow232.workers.dev`
 (redesplegar con `npx wrangler deploy` en `push/`; la clave descargada se borró, el secreto vive solo en Cloudflare).
@@ -236,15 +239,18 @@ Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 Lo demás:
 
 - [x] Respaldar `~/.config/parejawidget/` fuera de esta máquina: cifrado en Drive (ver «Estado»)
-- [ ] A futuro (Miguel pidió dejarlo anotado, 2026-12-14): «Guardar copia del emparejamiento» en Ajustes, un
-      archivo en Documentos **protegido con contraseña**, y «Restaurar copia» en la pantalla de inicio. Ver
-      «Reinstalar».
+- [x] Copia del emparejamiento con contraseña (ver «Reinstalar»)
 - [x] Nombre «Naranjita» e icono de media naranja (0.16.0)
 - [x] Instalar y emparejar en el teléfono de la pareja
 - [x] Que la actualización no se quede atascada (0.14.1; ver «Estado» e «Incidencias»)
 - [x] Widget más rápido con la app cerrada: aviso push con Cloudflare Workers (0.15.0)
 
 ## Reinstalar y volver a emparejar
+
+Con **copia del emparejamiento** (`data/Backup.kt`): `NJB1` + sal + JSON en AES-256-GCM con clave PBKDF2 de la
+contraseña (mínimo 8). Lleva `coupleId`, clave, `deviceId`, los dos perfiles, apodo y foto de perfil propia; no
+fotos recibidas ni ajustes. Es para reinstalar o cambiar de teléfono, no para dos a la vez con la misma identidad.
+Probado en el emulador desvinculando y restaurando (sin foto de perfil); sin probar desinstalando. Sin copia:
 
 El emparejamiento es `coupleId` + clave AES (lo que lleva el QR). No sobrevive a desinstalar: `allowBackup="false"`
 y la clave del Keystore se borra. Mientras un teléfono lo conserve se recupera: Ajustes → «Mostrar QR» en ese, y

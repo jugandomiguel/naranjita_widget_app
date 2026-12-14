@@ -3,6 +3,7 @@ package com.miguel.parejawidget
 import android.content.Context
 import com.miguel.parejawidget.crypto.KeyWrap
 import com.miguel.parejawidget.crypto.PairingCode
+import com.miguel.parejawidget.data.Backup
 import com.miguel.parejawidget.data.Profile
 import com.miguel.parejawidget.data.coupleTag
 import java.util.Base64
@@ -36,6 +37,18 @@ class Store(ctx: Context) {
 
     fun pair(coupleId: String, key: ByteArray) = synchronized(Store) {
         saveWrapped(key).putString("couple", coupleId).remove("key").apply()
+    }
+
+    /** Lo que va en la copia del emparejamiento; `null` si no hay pareja. */
+    fun backup(avatar: ByteArray?): Backup? {
+        return Backup(coupleId ?: return null, key ?: return null, deviceId, me, partner, partnerName, avatar)
+    }
+
+    /** Lo que ya se había publicado sigue arriba, así que no queda nada pendiente de subir. */
+    fun restore(b: Backup) = synchronized(Store) {
+        saveWrapped(b.key).putString("couple", b.coupleId).putString("device", b.deviceId)
+            .putString("me", b.me.toJson()).putString("partner", b.partner.toJson())
+            .putString("partnerName", b.partnerName).putBoolean("avatarUp", true).remove("key").apply()
     }
 
     /** La foto, el nombre y el cumpleaños propios se conservan y quedan pendientes de subir a la pareja siguiente. */

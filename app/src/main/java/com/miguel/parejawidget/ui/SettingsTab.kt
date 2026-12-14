@@ -39,7 +39,7 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
 
         Section("Avisos")
         var notify by remember { mutableStateOf(store.notifyIncoming) }
-        SwitchRow("Avisar cuando llegue algo", "Con la app cerrada puede tardar 15 minutos o más.", notify) {
+        SwitchRow("Avisar cuando llegue algo", "Con la app cerrada llega igual; si el teléfono la retiene, puede tardar.", notify) {
             notify = it; store.notifyIncoming = it
         }
         Text("Recordatorio de foto", style = MaterialTheme.typography.titleSmall)
@@ -62,6 +62,7 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
         Section("Pareja")
         OutlinedButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Ocultar QR" else "Mostrar QR de emparejamiento") }
         if (showQr) QrCard(store)
+        SaveBackup(store)
         OutlinedButton(onClick = { confirm = true }) { Text("Desvincular pareja") }
 
         Section("App")
