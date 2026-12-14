@@ -1,6 +1,8 @@
 package com.miguel.parejawidget
 
+import com.miguel.parejawidget.data.Event
 import com.miguel.parejawidget.data.Item
+import com.miguel.parejawidget.data.Nudge
 import com.miguel.parejawidget.data.Profile
 import com.miguel.parejawidget.data.nextMilestone
 import com.miguel.parejawidget.data.daysSince
@@ -53,6 +55,18 @@ class ProfileTest {
         assertEquals(listOf("Monte"), edited.adopt(old.copy(plan = "Monte", planAt = 30)).visibleItems().map { it.title })
         assertEquals(emptyList<Item>(), edited.adopt(Profile(planAt = 30)).visibleItems())
         assertEquals(emptyList<Item>(), Profile.fromJson("{}").visibleItems())
+    }
+
+    @Test fun toquesEHistorial() {
+        val p = Profile().withMood("🦊", "aquí", 1).withNudge(Nudge.KISS, 2).withMood("", "", 3)
+        assertEquals(listOf(Event(Event.MOOD, 1, "🦊", "aquí"), Event("kiss", 2)), p.log)
+        assertEquals(p, Profile.fromJson(p.toJson()))
+        // Lo de la pareja no se mezcla con lo propio, y al desvincular se olvida.
+        assertEquals(p.log, p.adopt(Profile().withNudge(Nudge.HUG, 9)).log)
+        assertEquals(emptyList<Event>(), p.alone().log)
+        val many = (1..40L).fold(Profile()) { acc, t -> acc.withNudge(Nudge.THINK, t) }
+        assertEquals((11..40L).toList(), many.log.map { it.at })
+        assertEquals(Nudge.THINK, Nudge.of(Profile.fromJson("{}").nudgeKind))
     }
 
     @Test fun hitos() {

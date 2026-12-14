@@ -8,6 +8,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.emoji2.emojipicker.EmojiPickerView
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
 import com.miguel.parejawidget.data.Item
 import com.miguel.parejawidget.data.Profile
 import com.miguel.parejawidget.data.daysUntil
@@ -24,6 +29,7 @@ private val moods = listOf("😊", "🥰", "😘", "🥳", "😌", "😴", "🥺
 internal fun MoodDialog(me: Profile, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var emoji by remember { mutableStateOf(me.mood) }
     var text by remember { mutableStateOf(me.moodText) }
+    var picking by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("¿Cómo estás?") },
@@ -36,12 +42,36 @@ internal fun MoodDialog(me: Profile, onDismiss: () -> Unit, onSave: (String, Str
                         }
                     }
                 }
+                // El elegido entre todos se ve aquí, marcado.
+                val other = emoji.takeIf { it.isNotEmpty() && it !in moods }
+                FilterChip(other != null, { picking = true }, { Text(other?.let { "$it  Cambiar" } ?: "Más emojis…") })
                 OutlinedTextField(text, { text = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Una frase (opcional)") })
             }
         },
         confirmButton = { TextButton(onClick = { onSave(emoji, text.trim()) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = { onSave("", "") }) { Text("Quitar") } },
     )
+    if (picking) EmojiDialog({ picking = false }) { emoji = it; picking = false }
+}
+
+/** El selector del sistema de emojis; es una vista clásica, así que se le pasa el tema elegido en Ajustes. */
+@Composable
+private fun EmojiDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val dark = isDark()
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            AndroidView(
+                factory = { ctx ->
+                    val themed = ContextThemeWrapper(ctx, android.R.style.Theme_DeviceDefault_DayNight)
+                    themed.applyOverrideConfiguration(Configuration().apply {
+                        uiMode = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                    })
+                    EmojiPickerView(themed).apply { setOnEmojiPickedListener { onPick(it.emoji) } }
+                },
+                modifier = Modifier.fillMaxWidth().height(420.dp).padding(8.dp),
+            )
+        }
+    }
 }
 
 private val icons = listOf("❤️", "⏳", "✈️", "🏖️", "🍽️", "🍿", "🎵", "🎉", "🏠", "⭐")

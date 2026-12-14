@@ -249,10 +249,10 @@ object Cloud {
             d.getBlob("info")?.let { Profile.fromJson(String(Crypto.decrypt(key, it.toBytes(), "info:${d.id}"))) }
         }.getOrNull() ?: return changed
         if (info != s.partner) { s.receivePartner(info); changed = true }
-        // Solo «Pienso en ti» recientes: al vincular o reinstalar no se avisa de uno viejo.
+        // Solo toques recientes: al vincular o reinstalar no se avisa de uno viejo.
         if (info.nudge > s.seenNudge && System.currentTimeMillis() - info.nudge < 24 * 3_600_000L) {
             s.seenNudge = info.nudge
-            if (s.notifyIncoming && !MainActivity.visible) Notifier.nudge(ctx, s.partnerDisplay)
+            if (s.notifyIncoming && !MainActivity.visible) Notifier.nudge(ctx, s.partnerDisplay, Nudge.of(info.nudgeKind))
         }
         return changed
     }

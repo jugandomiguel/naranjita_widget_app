@@ -17,7 +17,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante, escucha en vivo (fotos y perfiles) y publicación del perfil |
 | `ui/UsTab.kt`, `data/Profile.kt` | Pestaña «Nosotros»: cabecera (fotos, estados, días juntos), «Pienso en ti», fechas propias |
-| `ui/UsEdit.kt`, `ui/UsDialogs.kt` | «Mis datos» (lápiz de la pestaña) y diálogos de estado y de fecha |
+| `ui/UsEdit.kt`, `ui/UsDialogs.kt` | «Mis datos» (lápiz de la pestaña) y diálogos de estado (con selector de emojis) y de fecha |
+| `ui/UsHistory.kt`, `data/Nudges.kt` | Historial de estados y toques; tipos de toque |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
 | `ui/TextDialog.kt`, `data/Text.kt` | Escribir y reeditar textos: fuentes (`res/font`, licencias en `assets/licencias`), color y adorno |
@@ -106,6 +107,10 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   depende del `coupleId` secreto del QR; el contenido va cifrado de extremo a extremo.
 - La clave AES se guarda envuelta (`Store.key` migra la antigua sin envolver).
 
+- «Nosotros» (0.19.0): todo viaja en `info` del perfil, sin cambios de reglas ni de servidor. Lo compartido va en
+  `Profile.items` (`Item`: `PLAN` = una vez, `DATE` = cada año), unido por `id` con el `at` más nuevo; borrar deja la
+  marca `deleted`. La cuenta atrás antigua (`plan*`) se lee como el ítem de id `plan` (`visibleItems`). Una sola
+  tarjeta «Fechas» (pedido de Miguel). Máximo 50 a la vista; las de una vez que ya pasaron se ocultan.
 - Wi‑Fi y datos (0.6.0): por teléfono, para fotos/dibujos y videos, al subir y al bajar. Subida: restricción
   `UNMETERED` en el worker. Bajada: `processPhotos` no pide los trozos y deja la ficha sin procesar; la miniatura
   llega siempre. «Enviar ya» / «Descargar ya» fuerzan con la red que haya.
@@ -115,11 +120,14 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Perfiles: `couples/{id}/profiles/{deviceId}` con `enc` (foto) e `info` (JSON de `Profile`, AAD `info:{deviceId}`), ambos
   cifrados; el de la pareja es el más reciente que no sea el propio. Se sube entero cada vez (`publishProfile`).
   Fecha de inicio y cuenta atrás son de los dos: vale el último cambio (`Profile.adopt`). Una app < 0.14.0 borra `info`
-  al cambiar su foto. «Pienso en ti» es la hora `nudge`; avisa si es nueva y de las últimas 24 h.
+  al cambiar su foto. El toque es la hora `nudge` y su tipo `nudgeKind` (una app vieja los ve todos como «Pienso
+  en ti»); avisa si es nuevo y de las últimas 24 h. Cada quien publica su `log` (últimos 30 estados y toques) y el
+  historial junta los dos.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.19.0** (rediseño de «Nosotros» y fechas propias). Antes, la **0.18.0** (aviso de versión nueva arriba
+Publicada la **0.20.0** (estado con cualquier emoji, toques e historial). Antes, la **0.19.0** (rediseño de «Nosotros» y
+fechas propias), la **0.18.0** (aviso de versión nueva arriba
 en todas las pestañas), la **0.17.0** (copia del
 emparejamiento), la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la
 **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
@@ -167,13 +175,19 @@ Hecho:
 ## Siguiente
 
 **«Nosotros», en 6 fases** (plan aprobado el 2026-12-14:
-`~/.claude/plans/modificaciones-para-la-pagina-valiant-walrus-of-cb41eac6-*.md`). Publicar una por una, con el visto
-bueno de Miguel: 1 rediseño (0.19.0), 2 estado y toques, 3 fechas, 4 lista de deseos, 5 pregunta del día, 6 widget.
+`~/.claude/plans/modificaciones-para-la-pagina-valiant-walrus-of-cb41eac6-*.md`). Cada entrega se publica solo con el
+visto bueno de Miguel, después de que la pruebe en «Naranjita Pruebas».
 
-- [x] Fase 1 (rediseño) y fase 3 (fechas), que Miguel pidió adelantar: publicadas juntas en la **0.19.0**. Fechas
-      propias en `Profile.items` (`data/Items.kt`). A pedido suyo hay una sola tarjeta «Fechas», con los dos
-      cumpleaños siempre y «Repetir cada año» por fecha.
-- [ ] Fases 2 (estado y toques), 4, 5 y 6, sin empezar.
+- [x] Fase 1 (rediseño) y fase 3 (fechas), que Miguel pidió adelantar: publicadas juntas en la **0.19.0**.
+- [x] Fase 2 (estado y toques): publicada en la **0.20.0** (2026-12-14); Miguel la probó en «Naranjita Pruebas».
+- [ ] **Lo siguiente:** fase 4 lista de deseos (ítems `kind=wish`), fase 5 pregunta del día, fase 6 widget «Nosotros».
+
+Los números de versión del plan ya no coinciden: lo próximo sería la 0.21.0.
+
+Ofrecido a Miguel y sin respuesta: poner uno el cumpleaños de la pareja, y repetir una fecha cada mes (mesiversario).
+
+Sin probar de la 0.19.0: la compilación release en un dispositivo, y que las fechas propias lleguen entre la app real de
+los dos (la de la pareja no las ve hasta actualizar).
 
 Por probar (anotado el 2026-12-14, Miguel pidió dejarlo para después):
 - Que los dos teléfonos actualizaron la app real a la 0.19.0. El de la pareja venía de ≤0.10.0 (ver «Incidencias»):
@@ -288,6 +302,9 @@ si se repite ya con la 0.14.1, mirar `logcat` de ese teléfono.
 
 ## Notas de trabajo
 
+- El emulador quedó con la debug del código de la 0.19.0 (con `versionCode` 24, así que ofrece actualizar; la firma
+  es distinta y no puede). «Naranjita Pruebas» del teléfono tiene también ese código, y en las dos hay fechas
+  inventadas («juu», «2yyy»).
 - En el emulador, escribir con `adb shell input text` en un diálogo saca del modo táctil y el pager puede saltar a
   Galería (el foco va a sus filtros).
 - Probar en el emulador: tras `install -r`, abrir con `am start -n com.miguel.parejawidget/.MainActivity`. Botón ＋

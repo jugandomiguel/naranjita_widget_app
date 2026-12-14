@@ -12,7 +12,7 @@ data class Profile(
     val mood: String = "",
     val moodText: String = "",
     val moodAt: Long = 0,
-    /** Hora del último «Pienso en ti». */
+    /** Hora del último toque; qué toque fue va en [nudgeKind] (una app vieja los ve todos como «Pienso en ti»). */
     val nudge: Long = 0,
     val since: String = "",
     val sinceAt: Long = 0,
@@ -20,7 +20,19 @@ data class Profile(
     val planDate: String = "",
     val planAt: Long = 0,
     val items: List<Item> = emptyList(),
+    val nudgeKind: String = "",
+    /** Estados y toques propios, del más viejo al más nuevo. */
+    val log: List<Event> = emptyList(),
 ) {
+    fun withMood(emoji: String, text: String, now: Long): Profile {
+        val p = copy(mood = emoji, moodText = text, moodAt = now)
+        return if (emoji.isEmpty() && text.isEmpty()) p else p.logged(Event(Event.MOOD, now, emoji, text))
+    }
+
+    fun withNudge(kind: Nudge, now: Long) = copy(nudge = now, nudgeKind = kind.id).logged(Event(kind.id, now))
+
+    private fun logged(event: Event) = copy(log = (log + event).takeLast(Event.MAX))
+
     /** Se queda con lo compartido que [other] haya cambiado después. */
     fun adopt(other: Profile): Profile {
         var p = this
@@ -52,6 +64,7 @@ data class Profile(
         .put("since", since).put("sinceAt", sinceAt)
         .put("plan", plan).put("planDate", planDate).put("planAt", planAt)
         .put("items", itemsToJson(items))
+        .put("nudgeKind", nudgeKind).put("log", eventsToJson(log))
         .toString()
 
     companion object {
@@ -64,6 +77,7 @@ data class Profile(
                 o.optString("since"), o.optLong("sinceAt"),
                 o.optString("plan"), o.optString("planDate"), o.optLong("planAt"),
                 itemsFromJson(o.optJSONArray("items")),
+                o.optString("nudgeKind"), eventsFromJson(o.optJSONArray("log")),
             )
         }.getOrDefault(Profile())
     }

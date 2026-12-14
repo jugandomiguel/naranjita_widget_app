@@ -27,9 +27,9 @@ import kotlinx.coroutines.delay
 private const val NUDGE_PAUSE_MS = 60_000L
 private const val NUDGE_SHOWN_MS = 24 * 3_600_000L
 
-/** Los dos: cabecera con fotos, estado y días juntos, «Pienso en ti», y las fechas. */
+/** Los dos: cabecera con fotos, estado y días juntos, los toques, y las fechas. */
 @Composable
-fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit) {
+fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onHistory: () -> Unit) {
     val ctx = LocalContext.current
     val me = remember(version) { store.me }
     val partner = remember(version) { store.partner }
@@ -103,16 +103,35 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit)
         }
 
         val rested = now - me.nudge >= NUDGE_PAUSE_MS
-        Button(
-            onClick = { edit { it.copy(nudge = System.currentTimeMillis()) } },
-            Modifier.fillMaxWidth().height(52.dp), enabled = rested,
-        ) { Text(if (rested) "Pienso en ti 💗" else "Enviado ✓", style = MaterialTheme.typography.titleMedium) }
+        fun send(kind: Nudge) = edit { it.withNudge(kind, System.currentTimeMillis()) }
+        Button(onClick = { send(Nudge.THINK) }, Modifier.fillMaxWidth().height(52.dp), enabled = rested) {
+            Text("${Nudge.THINK.label} ${Nudge.THINK.emoji}", style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (Nudge.entries - Nudge.THINK).forEach { kind ->
+                FilledTonalButton(
+                    onClick = { send(kind) }, Modifier.weight(1f).heightIn(min = 68.dp), enabled = rested,
+                    shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(4.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(kind.emoji, style = MaterialTheme.typography.titleLarge)
+                        Text(kind.label, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+        val got = Nudge.of(partner.nudgeKind)
         Text(
-            if (partner.nudge > 0 && now - partner.nudge < NUDGE_SHOWN_MS) "$partnerName pensó en ti ${ago(partner.nudge)} 💗"
-            else "Con la app cerrada, el aviso puede tardar 15 minutos o más.",
+            when {
+                !rested -> "Enviado ✓ · ${Nudge.of(me.nudgeKind).label}"
+                partner.nudge > 0 && now - partner.nudge < NUDGE_SHOWN_MS ->
+                    "$partnerName ${got.notice} ${got.emoji} · ${ago(partner.nudge)}"
+                else -> "Con la app cerrada, el aviso puede tardar 15 minutos o más."
+            },
             Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        TextButton(onClick = onHistory, Modifier.align(Alignment.CenterHorizontally)) { Text("Ver historial") }
 
         val together = daysSince(me.since, today)
         // El día en que empezaron no es un aniversario todavía.
@@ -153,7 +172,7 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit)
 
     if (editMood) MoodDialog(me, { editMood = false }) { emoji, text ->
         editMood = false
-        edit { it.copy(mood = emoji, moodText = text, moodAt = System.currentTimeMillis()) }
+        edit { it.withMood(emoji, text, System.currentTimeMillis()) }
     }
     editing?.let { item ->
         fun save(changed: Item) {
@@ -189,7 +208,7 @@ private fun CardTitle(text: String) =
 
 /** Renglón de tarjeta: icono en un círculo, título y detalle; con [onClick] se puede tocar. */
 @Composable
-private fun Line(icon: String, title: String, detail: String, onClick: (() -> Unit)? = null) {
+internal fun Line(icon: String, title: String, detail: String, onClick: (() -> Unit)? = null) {
     val tap = if (onClick == null) Modifier else Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
     Row(
         Modifier.fillMaxWidth().then(tap).padding(vertical = 2.dp),

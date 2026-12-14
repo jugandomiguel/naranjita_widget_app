@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.miguel.parejawidget.data.Kind
+import com.miguel.parejawidget.data.Nudge
 
 object Notifier {
     private const val REMIND = "remind"
@@ -52,9 +53,9 @@ object Notifier {
             PendingIntent.getActivity(ctx, 4, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
-    fun nudge(ctx: Context, partner: String) {
+    fun nudge(ctx: Context, partner: String, kind: Nudge) {
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        post(ctx, 5, INCOMING, "${partner.ifBlank { "Tu pareja" }} está pensando en ti 💗", "Toca para abrir Naranjita",
+        post(ctx, 5, INCOMING, "${partner.ifBlank { "Tu pareja" }} ${kind.notice} ${kind.emoji}", "Toca para abrir Naranjita",
             PendingIntent.getActivity(ctx, 5, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
