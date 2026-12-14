@@ -25,16 +25,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import com.miguel.parejawidget.BuildConfig
-import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.*
-import com.miguel.parejawidget.update.RemoteVersion
-import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.work.Scheduler
 import com.miguel.parejawidget.work.SendWorker
 import java.io.InputStream
@@ -50,11 +45,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var latest by remember { mutableStateOf(LocalFiles.latest(ctx, Show.ALL)) }
-    var update by remember { mutableStateOf<RemoteVersion?>(null) }
     LaunchedEffect(mediaVersion) { latest = LocalFiles.latest(ctx, Show.ALL) }
-    LaunchedEffect(Unit) {
-        runCatching { Updater.checkForUpdate(BuildConfig.VERSION_CODE) }.onSuccess { update = it }
-    }
 
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -102,36 +93,6 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
         }
         if (status.startsWith("Preparando")) ProgressLine(status, -1)
         else if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
-        val installStatus by Updater.installStatus.collectAsState()
-        if (installStatus.isNotEmpty()) Text(installStatus, style = MaterialTheme.typography.bodySmall)
-        val updating by Updater.busy.collectAsState()
-        val downloaded by Updater.downloadPercent.collectAsState()
-        val handedOver by Updater.handedOver.collectAsState()
-        update?.let { v ->
-            // Se vuelve a leer al regresar de Ajustes; si no, el botón se queda en "Permitir".
-            var canInstall by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
-            LifecycleResumeEffect(Unit) {
-                canInstall = ctx.packageManager.canRequestPackageInstalls()
-                onPauseOrDispose { }
-            }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Nueva versión ${v.versionName}", style = MaterialTheme.typography.titleSmall)
-                    if (v.notes.isNotBlank()) Text(v.notes, style = MaterialTheme.typography.bodySmall)
-                    downloaded?.let { ProgressLine("Descargando actualización…", it) }
-                    val retry = handedOver == v.versionCode
-                    if (retry) Text("Si sale Play Protect, acepta analizar la app.", style = MaterialTheme.typography.bodySmall)
-                    Button(enabled = !updating, onClick = {
-                        if (!canInstall) (ctx as? MainActivity)?.openInstallPermission()
-                        else scope.launch { Updater.downloadAndInstall(ctx, v) }
-                    }) { Text(when {
-                        !canInstall -> "Permitir instalar y actualizar"
-                        retry -> "Reintentar instalación"
-                        else -> "Actualizar"
-                    }) }
-                }
-            }
-        }
     }
 }
 

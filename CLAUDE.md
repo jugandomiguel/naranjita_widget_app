@@ -25,6 +25,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `data/Viewport.kt` | Zoom y desplazamiento del lienzo (solo pantalla) |
 | `ui/ColorPicker.kt`, `data/Colors.kt` | Paleta, selector libre, fila de recientes |
 | `data/Brushes.kt`, `data/Geometry.kt`, `ui/StrokeCache.kt` | Estilos de lápiz; caché de los trazos terminados (solo pantalla) |
+| `ui/UpdateCard.kt` | Tarjeta «Nueva versión», arriba de todas las pestañas |
 | `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
 | `ui/Theme.kt` | Naranja sobre crema o índigo oscuro, formas redondeadas; `themeMode` (Sistema/Claro/Oscuro) |
 | `ui/PhotoTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
@@ -117,7 +118,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.17.0** (copia del emparejamiento). Antes, la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
+Publicada la **0.18.0** (aviso de versión nueva arriba en todas las pestañas). Antes, la **0.17.0** (copia del
+emparejamiento), la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
 («Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
 instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
 bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin

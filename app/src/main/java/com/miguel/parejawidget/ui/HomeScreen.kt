@@ -86,12 +86,15 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     fun send(open: () -> Unit) { scope.launch { pager.scrollToPage(0) }; open() }
     Box(Modifier.fillMaxSize()) {
         // Todas quedan armadas: cambiar de pestaña no vuelve a construirlas ni a leer la galería.
-        HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = tabs.size - 1) { page -> when (page) {
+        Column(Modifier.fillMaxSize()) {
+        UpdateCard()
+        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = tabs.size - 1) { page -> when (page) {
             0 -> PhotoTab(store, status, { status = it }, mediaVersion)
             1 -> GalleryTab(mediaVersion, avatarVersion) { draw(it) }
             2 -> UsTab(store, avatarVersion) { avatarVersion++ }
             else -> SettingsTab(store, onUnpaired)
         } }
+        }
         FloatingMenu(
             tabs, pager.currentPage,
             listOf(
