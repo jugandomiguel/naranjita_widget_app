@@ -112,19 +112,39 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.14.0** (`main` y release al día). No queda ninguna función grande
-pendiente: ver «Pendiente».
-**0.14.0** (pestaña «Nosotros», 2026-12-14): publicada tras probarla Miguel en «Naranjita Pruebas». Por la lentitud que
-notó, el pager deja las cuatro pestañas armadas, el perfil se descifra fuera del hilo de la interfaz y tocar un icono
-cambia al instante (el fundido no le gustó). «Pruebas» es compilación debug y va más lenta; para juzgar fluidez se
-compiló temporalmente con `isDebuggable=false` + R8. El teléfono de la pareja necesita actualizar para ver «Nosotros».
+Publicada la **0.14.1** (`main` y release al día): el botón de actualizar ya no queda bloqueado tras entregar el APK
+(«Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
+instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
+bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin
+confirmar. El paso 0.14.0 → 0.14.1 todavía usa el código viejo. No crear una sesión nueva con otra pendiente de
+confirmar: se reabre el aviso viejo y la nueva queda en espera.
+
+La **0.14.0** (pestaña «Nosotros») la probó Miguel en «Naranjita Pruebas». No se ha visto si los dos teléfonos ya actualizaron la app real; el de la pareja necesita la 0.14.0 para ver
+«Nosotros».
+
+Sobre la fluidez de la 0.14.0: Miguel la notó lenta al cambiar de pestaña. Quedó así: el pager deja las cuatro pestañas
+armadas, el perfil de la pareja se descifra fuera del hilo de la interfaz y tocar un icono cambia **al instante** (un
+fundido no le gustó; la animación de deslizar al tocar se sentía tosca). Deslizar con el dedo va bien.
+
 Sin probar: el aviso de «Pienso en ti» con la app en segundo plano.
-Respaldo de la firma: `naranjita-firma.tar.gz.gpg` en la raíz del Drive de Miguel (subido el 2026-12-14); la contraseña
-la tiene Miguel. Abrir: `gpg -d naranjita-firma.tar.gz.gpg | tar tz`.
-Recién publicada la 0.13.0, la app real del teléfono de Miguel seguía en la 0.6.0 (visto por adb el 2026-12-13); del
-teléfono de su pareja no se sabe qué versión tiene.
+
+Respaldo de la firma **hecho y comprobado**: `naranjita-firma.tar.gz.gpg` en la raíz del Drive de Miguel (copia local en
+`~/`); la contraseña la tiene Miguel, que verificó que abre (`gpg -d naranjita-firma.tar.gz.gpg | tar tz`).
+
+| Fase | Estado |
+|---|---|
+| Fallos conocidos (0.13.1) | Publicada |
+| Pestaña «Nosotros» (0.14.0) | Publicada |
+| Respaldo de la firma | Hecho |
+| Actualización atascada con Play Protect (0.14.1) | Publicada |
+| Widget más rápido con la app cerrada | Pendiente |
+| Nombre «Naranjita» e icono | Aplazada |
+| Copia del emparejamiento con contraseña | A futuro |
+
 Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
 ajustes para después).
+
+Hecho:
 
 - [x] Emparejamiento QR, fotos, widgets, recordatorios, releases y auto-update
 - [x] 0.2.0 enviar desde la galería, fotos de perfil, galería por fechas
@@ -136,6 +156,11 @@ ajustes para después).
 - [x] 0.5.1 girar textos y emojis en los dibujos
 
 ## Siguiente
+
+Por elegir con Miguel (ver «Pendiente»); lo que queda por fases es el widget más rápido con la app cerrada. Antes,
+confirmar que los dos teléfonos pasaron a la 0.14.1.
+
+## Historial de funciones
 
 **Mejoras del modo de dibujo**, publicadas juntas en la **0.10.0** (2026-12-13; plan:
 `~/.claude/plans/quiero-un-plan-de-jaunty-wall-of-b49202d4-702e-4e3a-a8c0-ddfba8b0c126.md`). La pareja de Miguel
@@ -184,10 +209,10 @@ la barra de la foto de perfil.
 
 Funciones nuevas (anotadas el 2026-12-13, sin empezar y por diseñar):
 
-- [x] Editor de capas: ver «Siguiente» y «Decisiones».
+- [x] Editor de capas: ver «Historial de funciones» y «Decisiones».
 - [x] Unir foto/galería y dibujo: publicado en la **0.11.0** (2026-12-13; ver «Decisiones»). Miguel probó en
       «Naranjita Pruebas» y confirmó que funciona todo, widgets incluidos.
-- [x] Editor de texto: ver «Siguiente» y «Decisiones».
+- [x] Editor de texto: ver «Historial de funciones» y «Decisiones».
 
 Lo demás:
 
@@ -197,7 +222,7 @@ Lo demás:
       «Reinstalar».
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
 - [x] Instalar y emparejar en el teléfono de la pareja
-- [ ] Que la actualización no se quede atascada si se cancela el aviso de Play Protect (ver «Incidencias»)
+- [x] Que la actualización no se quede atascada (0.14.1; ver «Estado» e «Incidencias»)
 - [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
       (p. ej. Cloudflare Workers)
 
@@ -250,4 +275,10 @@ no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
   ahí queda en `Pictures/Naranjita Notas`, útil para comparar lo exportado con la pantalla.
 - Para tocar por texto en el emulador: `uiautomator dump` y buscar `text`/`content-desc`. No poner como texto de
   prueba el nombre de un botón (se toca la caja de texto). «Enviar» no sale así: ir a (901, 223).
+- Para juzgar fluidez, «pruebas» (debug) engaña: compilarla temporalmente con `isDebuggable=false` y R8 (mismas
+  líneas que `release`, sin cambiar la firma) e instalar con `-r`; no commitearlo. Así no sirve `run-as`.
+- `run-as com.miguel.parejawidget.pruebas cat shared_prefs/pw.xml` (con la debug) permite comprobar qué llegó al teléfono
+  sin capturar la pantalla.
+- El selector de fecha sigue el idioma del sistema (en el emulador sale en inglés) y sus días se tocan por coordenadas.
+- Las apps de prueba tienen datos inventados en «Nosotros» (p. ej. cuenta atrás «Cine»).
 - Mobbin no sirve las capturas a una lectura automática: pedirle a Miguel la captura.

@@ -106,6 +106,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
         if (installStatus.isNotEmpty()) Text(installStatus, style = MaterialTheme.typography.bodySmall)
         val updating by Updater.busy.collectAsState()
         val downloaded by Updater.downloadPercent.collectAsState()
+        val handedOver by Updater.handedOver.collectAsState()
         update?.let { v ->
             // Se vuelve a leer al regresar de Ajustes; si no, el botón se queda en "Permitir".
             var canInstall by remember { mutableStateOf(ctx.packageManager.canRequestPackageInstalls()) }
@@ -118,10 +119,16 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
                     Text("Nueva versión ${v.versionName}", style = MaterialTheme.typography.titleSmall)
                     if (v.notes.isNotBlank()) Text(v.notes, style = MaterialTheme.typography.bodySmall)
                     downloaded?.let { ProgressLine("Descargando actualización…", it) }
+                    val retry = handedOver == v.versionCode
+                    if (retry) Text("Si sale Play Protect, acepta analizar la app.", style = MaterialTheme.typography.bodySmall)
                     Button(enabled = !updating, onClick = {
                         if (!canInstall) (ctx as? MainActivity)?.openInstallPermission()
                         else scope.launch { Updater.downloadAndInstall(ctx, v) }
-                    }) { Text(if (canInstall) "Actualizar" else "Permitir instalar y actualizar") }
+                    }) { Text(when {
+                        !canInstall -> "Permitir instalar y actualizar"
+                        retry -> "Reintentar instalación"
+                        else -> "Actualizar"
+                    }) }
                 }
             }
         }

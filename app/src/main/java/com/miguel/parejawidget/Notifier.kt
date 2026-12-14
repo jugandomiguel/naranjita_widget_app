@@ -59,6 +59,8 @@ object Notifier {
         post(ctx, 1, REMIND, "💌 ¡Mándale una foto!", "Toca para tomarla y enviarla", PendingIntent.getActivity(ctx, 1, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
+    fun cancelUpdate(ctx: Context) = NotificationManagerCompat.from(ctx).cancel(2)
+
     /** Android pide confirmar la instalación (p. ej. la primera vez): se deja como notificación. */
     fun confirmUpdate(ctx: Context, confirm: Intent) =
         post(ctx, 2, UPDATE, "Actualización lista", "Toca para instalarla",

@@ -4,6 +4,7 @@ import android.app.Application
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.work.Scheduler
 
 class ParejaApp : Application() {
@@ -15,5 +16,6 @@ class ParejaApp : Application() {
         Store(this).rememberLegacyTag()
         Notifier.ensureChannels(this)
         Scheduler.start(this)
+        Updater.deleteOldApks(cacheDir, BuildConfig.VERSION_CODE)
     }
 }
