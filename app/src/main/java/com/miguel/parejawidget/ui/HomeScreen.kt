@@ -27,6 +27,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
     // Cambia cuando llega una foto, video o dibujo.
     var mediaVersion by remember { mutableIntStateOf(0) }
     var drawing by rememberSaveable { mutableStateOf(false) }
+    var editingUs by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(Unit) {
         var profiles: com.google.firebase.firestore.ListenerRegistration? = null
         var photos: com.google.firebase.firestore.ListenerRegistration? = null
@@ -91,7 +92,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth(), beyondViewportPageCount = tabs.size - 1) { page -> when (page) {
             0 -> PhotoTab(store, status, { status = it }, mediaVersion)
             1 -> GalleryTab(mediaVersion, avatarVersion) { draw(it) }
-            2 -> UsTab(store, avatarVersion) { avatarVersion++ }
+            2 -> UsTab(store, avatarVersion, { avatarVersion++ }) { editingUs = true }
             else -> SettingsTab(store, onUnpaired)
         } }
         }
@@ -104,6 +105,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
                 MenuAction(R.drawable.ic_draw, "Dibujar") { draw(null) },
             ),
         ) { scope.launch { pager.scrollToPage(it) } }
+        if (editingUs) Surface(Modifier.fillMaxSize()) { UsEdit(store, avatarVersion, { avatarVersion++ }) { editingUs = false } }
         // Encima de todo, para que deslizar al dibujar no cambie de pestaña.
         if (drawing) Surface(Modifier.fillMaxSize()) { DrawScreen(store) { drawing = false } }
     }

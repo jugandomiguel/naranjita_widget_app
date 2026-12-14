@@ -16,7 +16,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `MainActivity.kt`, `ParejaApp.kt` | Arranque, tema, caché de Firestore (20 MB), programa los workers |
 | `ui/PairingScreen.kt` | Crear pareja (muestra QR) o unirse (escanea) |
 | `ui/HomeScreen.kt` | Pestañas deslizables, menú flotante, escucha en vivo (fotos y perfiles) y publicación del perfil |
-| `ui/UsTab.kt`, `data/Profile.kt` | Pestaña «Nosotros»: fotos, estado, «Pienso en ti», días juntos, cumpleaños y cuenta atrás |
+| `ui/UsTab.kt`, `data/Profile.kt` | Pestaña «Nosotros»: cabecera (fotos, estados, días juntos), «Pienso en ti», fechas propias |
+| `ui/UsEdit.kt`, `ui/UsDialogs.kt` | «Mis datos» (lápiz de la pestaña) y diálogos de estado y de fecha |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
 | `ui/TextDialog.kt`, `data/Text.kt` | Escribir y reeditar textos: fuentes (`res/font`, licencias en `assets/licencias`), color y adorno |
@@ -118,16 +119,17 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.18.0** (aviso de versión nueva arriba en todas las pestañas). Antes, la **0.17.0** (copia del
-emparejamiento), la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
+Publicada la **0.19.0** (rediseño de «Nosotros» y fechas propias). Antes, la **0.18.0** (aviso de versión nueva arriba
+en todas las pestañas), la **0.17.0** (copia del
+emparejamiento), la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la
+**0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
 («Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
 instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
 bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin
 confirmar. El paso 0.14.0 → 0.14.1 todavía usa el código viejo. No crear una sesión nueva con otra pendiente de
 confirmar: se reabre el aviso viejo y la nueva queda en espera.
 
-La **0.14.0** (pestaña «Nosotros») la probó Miguel en «Naranjita Pruebas». No se ha visto si los dos teléfonos ya actualizaron la app real; el de la pareja necesita la 0.14.0 para ver
-«Nosotros».
+La **0.14.0** (pestaña «Nosotros») la probó Miguel en «Naranjita Pruebas». No se ha visto si los dos teléfonos ya actualizaron la app real (ver «Siguiente»).
 
 Sobre la fluidez de la 0.14.0: Miguel la notó lenta al cambiar de pestaña. Quedó así: el pager deja las cuatro pestañas
 armadas, el perfil de la pareja se descifra fuera del hilo de la interfaz y tocar un icono cambia **al instante** (un
@@ -164,25 +166,30 @@ Hecho:
 
 ## Siguiente
 
-**Por probar más adelante** (anotado el 2026-12-14, Miguel pidió dejarlo para después):
-- Que los dos teléfonos actualizaron la app real a la 0.15.0 (en el de la pareja, además, que el instalador no se
-  atasque).
+**«Nosotros», en 6 fases** (plan aprobado el 2026-12-14:
+`~/.claude/plans/modificaciones-para-la-pagina-valiant-walrus-of-cb41eac6-*.md`). Publicar una por una, con el visto
+bueno de Miguel: 1 rediseño (0.19.0), 2 estado y toques, 3 fechas, 4 lista de deseos, 5 pregunta del día, 6 widget.
+
+- [x] Fase 1 (rediseño) y fase 3 (fechas), que Miguel pidió adelantar: publicadas juntas en la **0.19.0**. Fechas
+      propias en `Profile.items` (`data/Items.kt`). A pedido suyo hay una sola tarjeta «Fechas», con los dos
+      cumpleaños siempre y «Repetir cada año» por fecha.
+- [ ] Fases 2 (estado y toques), 4, 5 y 6, sin empezar.
+
+Por probar (anotado el 2026-12-14, Miguel pidió dejarlo para después):
+- Que los dos teléfonos actualizaron la app real a la 0.19.0. El de la pareja venía de ≤0.10.0 (ver «Incidencias»):
+  mirar que el instalador no se atasque.
 - El aviso push en la compilación release (solo se probó en «pruebas», sin R8): mandarse algo con la app cerrada.
 - El aviso tras horas en reposo; si tarda, mirar los ajustes de batería de XOS.
-- La copia del emparejamiento (0.17.0): guardarla en la app real, restaurar tras desinstalar (en pruebas), que
-  vuelva la foto de perfil, y que abra en la compilación release.
+- La copia del emparejamiento: guardarla en la app real, restaurar tras desinstalar (en pruebas), que vuelva la
+  foto de perfil y que abra en la compilación release.
+- La tarjeta de versión nueva arriba en todas las pestañas: se ve al pasar de la 0.18.0 a la 0.19.0.
+- El icono temático (un solo color) y el icono nuevo en XOS.
 
-**Aviso push: publicado en la 0.15.0 (2026-12-14).** Servidor en `https://naranjita-avisos.miguelyellow232.workers.dev`
-(redesplegar con `npx wrangler deploy` en `push/`; la clave descargada se borró, el secreto vive solo en Cloudflare).
-Probado con «Naranjita Pruebas» en el teléfono de Miguel: ~2 s con la app cerrada, y al momento con el teléfono
-bloqueado y sin cable unos 4 min después de usarlo. Sin probar tras horas en reposo (XOS podría retrasarlo).
-Los avisos entre la pareja necesitan la 0.15.0 en los dos teléfonos.
-
-1. Confirmar que el teléfono de la pareja quedó en la 0.14.1 tras instalar el APK a mano: el menú de abajo debe tener
-   el corazón («Nosotros») y no el lápiz. Ver «Incidencias». Tampoco se ha confirmado el de Miguel.
-2. En la próxima actualización, ver si se instala sola desde la app (primer paso con el código nuevo).
-3. Elegir con Miguel lo siguiente (ver «Pendiente»); por fases queda el widget más rápido con la app cerrada. Diseñar
-   con él antes de programar.
+**Aviso push (0.15.0).** Servidor en `https://naranjita-avisos.miguelyellow232.workers.dev` (redesplegar con
+`npx wrangler deploy` en `push/`; la clave de la cuenta de servicio se borró del disco, el secreto vive solo en
+Cloudflare; para cambiarla, generar otra en Firebase y `npx wrangler secret put SERVICE_ACCOUNT`). Probado con
+«Naranjita Pruebas» en el teléfono de Miguel: ~2 s con la app cerrada, y al momento con el teléfono bloqueado y sin
+cable unos 4 min después de usarlo. Los avisos entre la pareja necesitan 0.15.0 o más en los dos teléfonos.
 
 ## Historial de funciones
 
@@ -281,6 +288,8 @@ si se repite ya con la 0.14.1, mirar `logcat` de ese teléfono.
 
 ## Notas de trabajo
 
+- En el emulador, escribir con `adb shell input text` en un diálogo saca del modo táctil y el pager puede saltar a
+  Galería (el foco va a sus filtros).
 - Probar en el emulador: tras `install -r`, abrir con `am start -n com.miguel.parejawidget/.MainActivity`. Botón ＋
   en (540, 2215) y «Enviar» del editor en (901, 223) con la pantalla de 1080×2400.
 - Widgets: mantener pulsado → lápiz abre `WidgetConfigActivity`. Funcionó en el emulador y en el teléfono de Miguel.

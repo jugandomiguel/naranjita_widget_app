@@ -1,6 +1,8 @@
 package com.miguel.parejawidget
 
+import com.miguel.parejawidget.data.Item
 import com.miguel.parejawidget.data.Profile
+import com.miguel.parejawidget.data.nextMilestone
 import com.miguel.parejawidget.data.daysSince
 import com.miguel.parejawidget.data.daysUntil
 import com.miguel.parejawidget.data.daysUntilAnnual
@@ -27,6 +29,37 @@ class ProfileTest {
         assertEquals("yo", merged.name)
         // Quitar la cuenta atrás después también cuenta como cambio.
         assertEquals("", mine.adopt(Profile(planAt = 30)).plan)
+    }
+
+    @Test fun cosasPropias() {
+        val cine = Item("a", Item.PLAN, "Cine", "2026-12-20", "🍿", at = 10)
+        val beso = Item("b", Item.DATE, "Primer beso", "2025-03-03", "❤️", at = 10)
+        val mine = Profile().put(cine)
+        val theirs = Profile().put(beso).put(cine.copy(title = "Teatro", at = 20))
+        assertEquals(mine.put(cine), Profile.fromJson(mine.toJson()))
+        assertEquals(setOf("Teatro", "Primer beso"), mine.adopt(theirs).visibleItems().map { it.title }.toSet())
+        // Lo borrado no vuelve con la copia vieja del otro teléfono.
+        val gone = mine.put(cine.removed(30))
+        assertEquals(listOf("Primer beso"), gone.adopt(theirs).visibleItems().map { it.title })
+        assertEquals(listOf("Primer beso"), theirs.adopt(gone).visibleItems().map { it.title })
+    }
+
+    @Test fun cuentaAtrasDeAntes() {
+        val old = Profile(plan = "Viaje", planDate = "2027-01-01", planAt = 10)
+        assertEquals(listOf("Viaje"), old.visibleItems().map { it.title })
+        // Cambiarla aquí gana a la de antes; cambiarla después desde una app vieja también llega.
+        val edited = old.put(old.visibleItems().single().copy(title = "Playa", at = 20))
+        assertEquals(listOf("Playa"), edited.visibleItems().map { it.title })
+        assertEquals(listOf("Monte"), edited.adopt(old.copy(plan = "Monte", planAt = 30)).visibleItems().map { it.title })
+        assertEquals(emptyList<Item>(), edited.adopt(Profile(planAt = 30)).visibleItems())
+        assertEquals(emptyList<Item>(), Profile.fromJson("{}").visibleItems())
+    }
+
+    @Test fun hitos() {
+        assertEquals(100L to 92L, nextMilestone(8))
+        assertEquals(100L to 0L, nextMilestone(100))
+        assertEquals(200L to 99L, nextMilestone(101))
+        assertEquals(500L to 1L, nextMilestone(499))
     }
 
     @Test fun dias() {

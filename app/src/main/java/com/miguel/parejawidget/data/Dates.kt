@@ -51,6 +51,12 @@ fun daysSince(day: String, today: LocalDate): Long? =
 fun daysUntil(day: String, today: LocalDate): Long? =
     parseDay(day)?.let { ChronoUnit.DAYS.between(today, it) }?.takeIf { it >= 0 }
 
+/** El próximo múltiplo de 100 días juntos y cuánto falta para llegar (0 = hoy). */
+fun nextMilestone(together: Long): Pair<Long, Long> {
+    val goal = maxOf(1L, (together + 99) / 100) * 100
+    return goal to goal - together
+}
+
 /** Días hasta que vuelva a caer esa fecha; el 29 de febrero cae el 28 en años no bisiestos. */
 fun daysUntilAnnual(day: String, today: LocalDate): Long? = parseDay(day)?.let {
     var next = it.withYear(today.year)
