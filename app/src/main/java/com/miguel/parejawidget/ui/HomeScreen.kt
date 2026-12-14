@@ -49,6 +49,8 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, onUnpaired: () -> Unit) {
         }
         onDispose { profiles?.remove(); photos?.remove() }
     }
+    // Al vincular, la pareja necesita saber dónde avisar a este teléfono.
+    LaunchedEffect(Unit) { runCatching { Cloud.registerPush(ctx) } }
     // Publica lo editado en «Nosotros», con una pausa para no subir cada letra; al abrir reintenta lo pendiente.
     LaunchedEffect(avatarVersion) {
         if (store.profileUploaded) return@LaunchedEffect

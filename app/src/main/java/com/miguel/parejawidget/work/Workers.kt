@@ -15,6 +15,7 @@ import com.miguel.parejawidget.data.inHours
 import com.miguel.parejawidget.update.Updater
 import com.miguel.parejawidget.widget.refreshWidgets
 import java.io.File
+import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.cancellation.CancellationException
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -25,9 +26,15 @@ private const val FORCE = "force"
 
 /** Cada ~15 min: trae fotos y dibujos nuevos, refresca widgets y (si está permitido) se actualiza sola. */
 class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    /** Antes de Android 12 un trabajo urgente corre en primer plano y necesita su notificación. */
+    override suspend fun getForegroundInfo() = ForegroundInfo(
+        6, Notifier.syncing(applicationContext), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+
     override suspend fun doWork(): Result {
         val s = Store(applicationContext)
         if (!s.paired) return Result.success()
+        // Sin esperar respuesta del servidor no sigue: aparte y con límite, para no frenar la descarga.
+        runCatching { withTimeout(10_000) { Cloud.registerPush(applicationContext) } }
         return try {
             Cloud.fetchNewPhotos(applicationContext, inputData.getBoolean(FORCE, false))
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
@@ -137,6 +144,11 @@ object Scheduler {
 
     fun syncNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).build())
+
+    /** Llegó un aviso: recoger ya. Si hay otra recogida en marcha, va detrás sin cortarla. */
+    fun pushSync(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-push", ExistingWorkPolicy.APPEND_OR_REPLACE,
+        OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build())
 
     /** «Descargar ya»: baja lo que esperaba Wi‑Fi, con la red que haya. */
     fun downloadNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("download-now", ExistingWorkPolicy.KEEP,

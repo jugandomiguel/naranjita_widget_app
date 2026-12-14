@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import com.google.firebase.messaging.FirebaseMessaging
 import com.miguel.parejawidget.MainActivity
 import com.miguel.parejawidget.Notifier
 import com.miguel.parejawidget.Store
@@ -16,6 +17,7 @@ import com.miguel.parejawidget.crypto.Crypto
 import com.miguel.parejawidget.widget.refreshWidgets
 import com.miguel.parejawidget.work.Scheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -50,6 +52,19 @@ object Cloud {
     }
 
     private fun couple(s: Store) = db.collection("couples").document(s.coupleId!!)
+
+    /** Deja en la pareja la dirección de avisos de este teléfono; solo escribe cuando cambia. */
+    suspend fun registerPush(ctx: Context) {
+        val s = Store(ctx)
+        if (!s.paired) return
+        ensureAuth()
+        val token = FirebaseMessaging.getInstance().token.await()
+        val entry = "${s.coupleId}|$token"
+        if (s.pushRegistered == entry) return
+        couple(s).collection("tokens").document(s.deviceId)
+            .set(mapOf("token" to token, "ts" to System.currentTimeMillis())).await()
+        s.pushRegistered = entry
+    }
     fun photosQuery(ctx: Context): Query =
         couple(Store(ctx)).collection("photos").orderBy("ts", Query.Direction.DESCENDING).limit(30)
 
@@ -90,6 +105,7 @@ object Cloud {
         if (kind == Kind.VIDEO) data["parts"] = n else data["n"] = n
         if (kind != Kind.PHOTO) data["kind"] = kind.name.lowercase()
         doc.set(data).await()
+        Push.notifyPartner(s)
     }
 
     /** Con [force] se baja todo aunque el ajuste pida Wi‑Fi. */
@@ -211,6 +227,8 @@ object Cloud {
         couple(s).collection("profiles").document(s.deviceId).set(data).await()
         // Si mientras tanto hubo otro cambio, sigue pendiente.
         if (s.me == me && LocalFiles.avatarBytes(ctx).contentEquals(avatar)) s.profileUploaded = true
+        // Aunque se salga de la pantalla: lo publicado ya está arriba y falta avisar.
+        withContext(NonCancellable) { Push.notifyPartner(s) }
     }
 
     /** El perfil de la pareja es el más reciente que no sea el propio (al reinstalar cambia el id). */

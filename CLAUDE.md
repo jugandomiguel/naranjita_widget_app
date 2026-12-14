@@ -4,7 +4,7 @@ App Android de Miguel y su pareja: la foto de la otra persona en un widget, dibu
 Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 - applicationId `com.miguel.parejawidget`; Kotlin + Compose + Glance, minSdk 29, target 37. Misma toolchain que `../LimpiaEspacio`.
-- Firebase (proyecto `naranjita-dfbde`, plan gratuito): Auth anónima + Firestore. Sin Storage ni FCM.
+- Firebase (proyecto `naranjita-dfbde`, plan gratuito): Auth anónima + Firestore. Sin Storage. FCM solo para el aviso «hay algo nuevo» (ver `push/`).
 - `app/google-services.json` está fuera de git.
 - Repo público: `jugandomiguel/naranjita_widget_app`, rama `main`.
 - Dentro de la app se llama «Naranjita»; la etiqueta de Android todavía es «Pareja Widget».
@@ -36,6 +36,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `crypto/Crypto.kt` | AES-256-GCM, troceado, formato del QR (`pw1.<coupleId>.<clave>`) |
 | `crypto/KeyWrap.kt` | Envuelve la clave de pareja con Android Keystore |
 | `Store.kt` | SharedPreferences `pw`: pareja, clave envuelta (`wkey`), ids procesados, ajustes |
+| `data/Push.kt`, `work/PushService.kt` | Avisar a la pareja al enviar y despertar la recogida al recibir el aviso |
+| `push/worker.js` | Servidor de avisos en Cloudflare Workers; pruebas con `node --test` dentro de `push/` |
 | `work/Workers.kt` | `SyncWorker` (15 min), `SendWorker` (tag `send`), `ReminderWorker` |
 | `widget/Widgets.kt`, `WidgetConfigActivity.kt` | Widgets de lo último recibido; cada uno elige Todo, fotos o dibujos (Glance; el de dibujos sigue llamándose `NotesWidget`) |
 | `update/` | Auto-update desde GitHub Releases, verificando SHA-256 |
@@ -93,8 +95,10 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Las notas de texto se quitaron en la 0.4.0; sus datos siguen en Firestore (`notes`), sin interfaz.
 - Widgets: leer los archivos dentro de `provideContent` y refrescar con `refreshWidgets`,
   nunca con `updateAll` a secas (la composición de Glance sigue viva y se queda con lo viejo).
-- Sin push: con la app abierta llega al instante; cerrada, el widget se refresca cada ~15 min o más
-  (la optimización de batería lo retrasa).
+- Aviso push (decidido el 2026-12-14, mejor que un servicio fijo: XOS congela apps). Cada teléfono deja su token FCM
+  en `couples/{id}/tokens/{deviceId}`; tras enviar o publicar el perfil, la app llama a `BuildConfig.PUSH_URL` con
+  su token de Firebase, y el servidor manda al otro un mensaje de datos sin contenido. La revisión de ~15 min queda
+  de respaldo. La clave de la cuenta de servicio va solo como secreto `SERVICE_ACCOUNT` en Cloudflare.
 - Seguridad: `firestore.rules` se pega a mano en la consola (la versión actual ya está publicada). El acceso
   depende del `coupleId` secreto del QR; el contenido va cifrado de extremo a extremo.
 - La clave AES se guarda envuelta (`Store.key` migra la antigua sin envolver).
@@ -112,7 +116,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.14.1** (`main` y release al día): el botón de actualizar ya no queda bloqueado tras entregar el APK
+Publicada la **0.15.0** (aviso push; ver «Siguiente»). Antes, la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
 («Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
 instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
 bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin
@@ -137,7 +141,7 @@ Respaldo de la firma **hecho y comprobado**: `naranjita-firma.tar.gz.gpg` en la 
 | Pestaña «Nosotros» (0.14.0) | Publicada |
 | Respaldo de la firma | Hecho |
 | Actualización atascada con Play Protect (0.14.1) | Publicada |
-| Widget más rápido con la app cerrada | Pendiente |
+| Widget más rápido con la app cerrada, aviso push (0.15.0) | Publicada |
 | Nombre «Naranjita» e icono | Aplazada |
 | Copia del emparejamiento con contraseña | A futuro |
 
@@ -157,8 +161,17 @@ Hecho:
 
 ## Siguiente
 
-Por elegir con Miguel (ver «Pendiente»); lo que queda por fases es el widget más rápido con la app cerrada. Antes,
-confirmar que los dos teléfonos pasaron a la 0.14.1.
+**Aviso push: publicado en la 0.15.0 (2026-12-14).** Servidor en `https://naranjita-avisos.miguelyellow232.workers.dev`
+(redesplegar con `npx wrangler deploy` en `push/`; la clave descargada se borró, el secreto vive solo en Cloudflare).
+Probado con «Naranjita Pruebas» en el teléfono de Miguel: ~2 s con la app cerrada, y al momento con el teléfono
+bloqueado y sin cable unos 4 min después de usarlo. Sin probar tras horas en reposo (XOS podría retrasarlo).
+Los avisos entre la pareja necesitan la 0.15.0 en los dos teléfonos.
+
+1. Confirmar que el teléfono de la pareja quedó en la 0.14.1 tras instalar el APK a mano: el menú de abajo debe tener
+   el corazón («Nosotros») y no el lápiz. Ver «Incidencias». Tampoco se ha confirmado el de Miguel.
+2. En la próxima actualización, ver si se instala sola desde la app (primer paso con el código nuevo).
+3. Elegir con Miguel lo siguiente (ver «Pendiente»); por fases queda el widget más rápido con la app cerrada. Diseñar
+   con él antes de programar.
 
 ## Historial de funciones
 
@@ -223,8 +236,7 @@ Lo demás:
 - [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
 - [x] Instalar y emparejar en el teléfono de la pareja
 - [x] Que la actualización no se quede atascada (0.14.1; ver «Estado» e «Incidencias»)
-- [ ] Widget más rápido con la app cerrada: servicio en primer plano, o push con un servidor gratuito
-      (p. ej. Cloudflare Workers)
+- [x] Widget más rápido con la app cerrada: aviso push con Cloudflare Workers (0.15.0)
 
 ## Reinstalar y volver a emparejar
 
@@ -248,6 +260,11 @@ no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
 - Si se repite: forzar detención (o reiniciar), abrir, «Actualizar» y aceptar el análisis. Si no, instalar a mano
   `releases/latest/download/app-release.apk` encima. **No desinstalar**: se pierde el emparejamiento.
 
+**2026-12-14, teléfono de la pareja: `INSTALL_FAILED_INTERNAL_ERROR: Session destroyed`** al actualizar a la 0.14.1.
+La captura muestra la pestaña «Notas» (lápiz), que solo existe de la 0.5.0 a la 0.10.0: no había pasado a la 0.11.0 ni
+posteriores. Miguel le pasó el APK para instalarlo a mano (sin confirmar que quedara). Causa del error sin averiguar;
+si se repite ya con la 0.14.1, mirar `logcat` de ese teléfono.
+
 ## Notas de trabajo
 
 - Probar en el emulador: tras `install -r`, abrir con `am start -n com.miguel.parejawidget/.MainActivity`. Botón ＋
@@ -264,7 +281,9 @@ no se anotó con cuál de los pasos ni se vieron registros de ese teléfono.
 - Con la app en segundo plano Android la deja en caché y la escucha en vivo se para: lo nuevo (y su aviso) llega
   con el `SyncWorker`, cada ~15 min o más.
 - Para probar la barra de actualización: instalar en el emulador un debug con `versionCode` menor
-  (`adb install -r -d`); la instalación falla al final por la firma distinta, es lo esperado.
+  (`adb install -r -d`); la instalación falla al final por la firma distinta, es lo esperado. Al pulsar «Update» en la
+  confirmación sale Play Protect en el emulador, así que se puede probar también («Don't install app»). Sesiones
+  vivas: `adb shell dumpsys package installer`. El emulador quedó con la debug de la 0.14.1.
 - Para ver las barras de envío/recepción: `adb -s emulator-5554 emu network speed umts` (restaurar con `full`).
 - Gestos de dos dedos en el emulador: `adb -s emulator-5554 emu event send EV_ABS:ABS_MT_SLOT:0
   EV_ABS:ABS_MT_TRACKING_ID:10 EV_ABS:ABS_MT_POSITION_X:<x*32767/1080> EV_ABS:ABS_MT_POSITION_Y:<y*32767/2400>

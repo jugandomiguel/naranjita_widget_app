@@ -41,6 +41,10 @@ object Notifier {
             .setContentText(if (percent < 0) "Preparando…" else "${if (compressing) "Comprimiendo" else "Subiendo"} $percent %")
             .setProgress(100, maxOf(percent, 0), percent < 0).setOngoing(true).setOnlyAlertOnce(true).build()
 
+    fun syncing(ctx: Context): android.app.Notification =
+        NotificationCompat.Builder(ctx, SEND).setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Recogiendo lo nuevo").setOngoing(true).build()
+
     fun received(ctx: Context, kind: Kind, partner: String) {
         val what = when (kind) { Kind.PHOTO -> "una foto 💌"; Kind.VIDEO -> "un video 🎥"; Kind.DRAWING -> "un dibujo 🎨" }
         val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

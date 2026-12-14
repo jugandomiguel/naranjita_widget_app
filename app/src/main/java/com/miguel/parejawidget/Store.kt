@@ -73,6 +73,10 @@ class Store(ctx: Context) {
     var profileUploaded: Boolean
         get() = p.getBoolean("avatarUp", true)
         set(v) = p.edit().putBoolean("avatarUp", v).apply()
+    /** Última dirección de avisos registrada, con su pareja. */
+    var pushRegistered: String
+        get() = p.getString("push", "")!!
+        set(v) = p.edit().putString("push", v).apply()
     var reminderHours: Int
         get() = p.getInt("remind", 6)
         set(v) = p.edit().putInt("remind", v).apply()

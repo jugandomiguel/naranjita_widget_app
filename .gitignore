@@ -4,3 +4,5 @@ build/
 *.jks
 *.keystore
 google-services.json
+.wrangler/
+node_modules/
