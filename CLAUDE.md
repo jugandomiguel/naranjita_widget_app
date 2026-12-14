@@ -7,7 +7,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - Firebase (proyecto `naranjita-dfbde`, plan gratuito): Auth anónima + Firestore. Sin Storage. FCM solo para el aviso «hay algo nuevo» (ver `push/`).
 - `app/google-services.json` está fuera de git.
 - Repo público: `jugandomiguel/naranjita_widget_app`, rama `main`.
-- Dentro de la app se llama «Naranjita»; la etiqueta de Android todavía es «Pareja Widget».
+- Se llama «Naranjita»; el icono es media naranja con un corazón (propuesta B, elegida el 2026-12-14).
 
 ## Código (`app/src/main/java/com/miguel/parejawidget/`)
 
@@ -116,7 +116,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-14)
 
-Publicada la **0.15.0** (aviso push; ver «Siguiente»). Antes, la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
+Publicada la **0.16.0** (nombre «Naranjita» e icono nuevo). Antes, la **0.15.0** (aviso push; ver «Siguiente») y la **0.14.1**: el botón de actualizar ya no queda bloqueado tras entregar el APK
 («Reintentar instalación»: reabre la confirmación si el intento sigue vivo; si no, crea otro) y los APK de la versión
 instalada o anteriores se borran al abrir. Probada solo en el emulador (Android 35), sin una instalación que termine
 bien. Allí «Cancel» y «Don't install app» sí avisaron a la app, así que la causa del atasco de la pareja sigue sin
@@ -142,7 +142,7 @@ Respaldo de la firma **hecho y comprobado**: `naranjita-firma.tar.gz.gpg` en la 
 | Respaldo de la firma | Hecho |
 | Actualización atascada con Play Protect (0.14.1) | Publicada |
 | Widget más rápido con la app cerrada, aviso push (0.15.0) | Publicada |
-| Nombre «Naranjita» e icono | Aplazada |
+| Nombre «Naranjita» e icono (0.16.0) | Publicada |
 | Copia del emparejamiento con contraseña | A futuro |
 
 Plan antiguo (0.6.0): `~/.claude/plans/que-caracteristicas-se-pueden-delegated-globe-of-5f706781-*.md` (incluye
@@ -160,6 +160,12 @@ Hecho:
 - [x] 0.5.1 girar textos y emojis en los dibujos
 
 ## Siguiente
+
+**Por probar más adelante** (anotado el 2026-12-14, Miguel pidió dejarlo para después):
+- Que los dos teléfonos actualizaron la app real a la 0.15.0 (en el de la pareja, además, que el instalador no se
+  atasque).
+- El aviso push en la compilación release (solo se probó en «pruebas», sin R8): mandarse algo con la app cerrada.
+- El aviso tras horas en reposo; si tarda, mirar los ajustes de batería de XOS.
 
 **Aviso push: publicado en la 0.15.0 (2026-12-14).** Servidor en `https://naranjita-avisos.miguelyellow232.workers.dev`
 (redesplegar con `npx wrangler deploy` en `push/`; la clave descargada se borró, el secreto vive solo en Cloudflare).
@@ -213,7 +219,7 @@ Por confirmar en el teléfono real:
 - Girar un texto y un emoji, y que el dibujo llegue igual. Si el imán a 0/90/180/270° (5°) estorba, ajustarlo
   en `snapAngle` (`data/Drawing.kt`).
 
-El icono de la app y los widgets siguen como antes del rediseño.
+Los widgets siguen como antes del rediseño.
 
 Sin probar tampoco: «Guardar el video original» apagado, corte de red a mitad de envío/descarga de video, HDR y
 la barra de la foto de perfil.
@@ -233,7 +239,7 @@ Lo demás:
 - [ ] A futuro (Miguel pidió dejarlo anotado, 2026-12-14): «Guardar copia del emparejamiento» en Ajustes, un
       archivo en Documentos **protegido con contraseña**, y «Restaurar copia» en la pantalla de inicio. Ver
       «Reinstalar».
-- [ ] Nombre «Naranjita» en el manifest e icono de naranjita (aplazado)
+- [x] Nombre «Naranjita» e icono de media naranja (0.16.0)
 - [x] Instalar y emparejar en el teléfono de la pareja
 - [x] Que la actualización no se quede atascada (0.14.1; ver «Estado» e «Incidencias»)
 - [x] Widget más rápido con la app cerrada: aviso push con Cloudflare Workers (0.15.0)
