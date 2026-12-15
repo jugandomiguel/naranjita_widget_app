@@ -77,3 +77,13 @@ fun dayLabel(ts: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String
         }
     }
 }
+
+/** A qué hora se publicó algo: «6:05 pm». */
+fun publishedTime(ts: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+    val t = Instant.ofEpochMilli(ts).atZone(zone)
+    val hour = (t.hour % 12).let { if (it == 0) 12 else it }
+    return "%d:%02d %s".format(hour, t.minute, if (t.hour < 12) "am" else "pm")
+}
+
+/** Duración de un video: «0:07». */
+fun durationLabel(ms: Long): String = ((ms + 500) / 1000).let { "%d:%02d".format(it / 60, it % 60) }

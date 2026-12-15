@@ -29,7 +29,7 @@ private const val NUDGE_SHOWN_MS = 24 * 3_600_000L
 
 /** Los dos: cabecera con fotos, estado y días juntos, los toques, y las fechas. */
 @Composable
-fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onHistory: () -> Unit) {
+fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit, onHistory: () -> Unit, onWishes: () -> Unit) {
     val ctx = LocalContext.current
     val me = remember(version) { store.me }
     val partner = remember(version) { store.partner }
@@ -140,7 +140,7 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit,
         fun birthday(icon: String, title: String, day: String, cheer: String, missing: String, onClick: (() -> Unit)?) =
             daysUntilAnnual(day, today).let { Upcoming(icon, title, it, cheer, it?.let(::wait) ?: missing, onClick) }
         // Las propias que ya pasaron y no se repiten no se muestran.
-        val own = items.mapNotNull { item ->
+        val own = items.filter { it.kind != Item.WISH }.mapNotNull { item ->
             val yearly = item.kind == Item.DATE
             val days = (if (yearly) daysUntilAnnual(item.date, today) else daysUntil(item.date, today)) ?: return@mapNotNull null
             val detail = "${wait(days)} · ${if (yearly) "cada año" else longDate(item.date)}"
@@ -168,6 +168,7 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit,
                 ) { Text("Agregar fecha") }
             }
         }
+        WishCard(me.wishes(), onWishes)
     }
 
     if (editMood) MoodDialog(me, { editMood = false }) { emoji, text ->

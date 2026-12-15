@@ -19,9 +19,12 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/UsTab.kt`, `data/Profile.kt` | Pestaña «Nosotros»: cabecera (fotos, estados, días juntos), «Pienso en ti», fechas propias |
 | `ui/UsEdit.kt`, `ui/UsDialogs.kt` | «Mis datos» (lápiz de la pestaña) y diálogos de estado (con selector de emojis) y de fecha |
 | `ui/UsHistory.kt`, `data/Nudges.kt` | Historial de estados y toques; tipos de toque |
+| `ui/UsWishes.kt` | Tarjeta y pantalla de la lista de deseos |
+| `widget/UsWidget.kt` | Widget «Nosotros»; al tocarlo, acción `OPEN_US` en `MainActivity` |
 | `ui/DrawScreen.kt`, `data/Drawing.kt` | Editor de dibujos; modelo, deshacer y pintado (igual en pantalla y al exportar) |
 | `res/drawable/sticker_*.xml` | Stickers propios (vectores 100×100 con borde blanco); se pasan a imagen al ponerlos |
 | `ui/TextDialog.kt`, `data/Text.kt` | Escribir y reeditar textos: fuentes (`res/font`, licencias en `assets/licencias`), color y adorno |
+| `data/Drafts.kt`, `ui/DraftsDialog.kt` | Borradores: el dibujo en curso se guarda solo en `filesDir/drafts/<id>/`; lista al pulsar «Dibujar» |
 | `ui/LayersSheet.kt` | Panel «Capas»: miniaturas, subir, bajar y borrar |
 | `ui/PhotoEdit.kt`, `data/Crop.kt` | Menú de la foto y recorte (rectángulo libre, no destruye la imagen) |
 | `data/Viewport.kt` | Zoom y desplazamiento del lienzo (solo pantalla) |
@@ -30,7 +33,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/UpdateCard.kt` | Tarjeta «Nueva versión», arriba de todas las pestañas |
 | `ui/FloatingMenu.kt`, `ui/Sender.kt` | Píldora flotante con botón ＋; cámara, video y selector |
 | `ui/Theme.kt` | Naranja sobre crema o índigo oscuro, formas redondeadas; `themeMode` (Sistema/Claro/Oscuro) |
-| `ui/PhotoTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo |
+| `ui/PhotoTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo. Galería: barra segmentada Todo/Fotos/Dibujos, tarjeta «Borradores · N» (abre `DraftsDialog`), vista por filtro calculada bajo demanda en segundo plano (`GalleryView`) y caché de miniaturas (`ThumbCache`) |
+| `ui/MediaViewer.kt` | Visor de la Galería: foto/dibujo con zoom o video (Media3 ExoPlayer), «Ver en la galería» y «Dibujar encima» |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
 | `data/Dates.kt` | Fecha desde el nombre de archivo, encabezados, recuerdos y horario del recordatorio |
 | `data/Network.kt` | Si la red actual es de uso medido |
@@ -85,6 +89,14 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   (texto, sticker o foto con `isPhoto`). Lo nuevo va encima; el fondo queda siempre debajo. El borrador se añade a
   todas las capas de trazos y no toca lo demás. Fotos, textos y stickers se mueven con toque largo, para poder
   pintar encima deslizando. `StrokeCache` hay uno por capa de trazos (una imagen de pantalla cada uno).
+- Borradores (0.21.0): `DrawSession.autosave` guarda 0,8 s después de cada cambio y en `onStop`;
+  hasta 10 (`Drafts.MAX`), el deshacer no se guarda. Se borran al enviar o con «Descartar»; «Guardar y salir» los
+  conserva. Tras reiniciarse la app con el editor abierto, `HomeScreen` recupera el último. Causa del fallo que lo
+  motivó: `DrawSession` solo vivía en memoria. Probado en el emulador (guardar, cerrar a la fuerza, abrir desde la
+  lista); sin probar con fotos, textos ni stickers, ni la recuperación automática tras que Android mate la app.
+- Con 10 borradores (`Drafts.MAX`), empezar uno nuevo avisa («Ya tienes 10 borradores…», `HomeScreen.startNew`): al guardarse se
+  borra el más viejo. Probado en el emulador (2026-12-15): trazos, texto, sticker, foto, fondo, recuperación tras matar la app,
+  dibujar encima de una foto y «Descartar». Sin probar: girar/agrandar un sticker con dos dedos.
 - Textos: `Sticker` sin imagen, con `font`, `typeface` y `decor` (ninguno, fondo, contorno, sombra, neón,
   arcoíris, purpurina o brillos; uno a la vez, pintados en `drawLabel`, sin animación porque se envía un JPEG). Con
   fondo, el color elegido es el de la etiqueta; las letras sobre fondo y el contorno salen en negro o blanco
@@ -110,7 +122,12 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - «Nosotros» (0.19.0): todo viaja en `info` del perfil, sin cambios de reglas ni de servidor. Lo compartido va en
   `Profile.items` (`Item`: `PLAN` = una vez, `DATE` = cada año), unido por `id` con el `at` más nuevo; borrar deja la
   marca `deleted`. La cuenta atrás antigua (`plan*`) se lee como el ítem de id `plan` (`visibleItems`). Una sola
-  tarjeta «Fechas» (pedido de Miguel). Máximo 50 a la vista; las de una vez que ya pasaron se ocultan.
+  tarjeta «Fechas» (pedido de Miguel). Máximo 50 a la vista; las de una vez que ya pasaron se ocultan. Los deseos
+  son ítems `WISH` con `done` (máximo 100); a igual `at` gana el cumplido, porque la 0.19/0.20 guarda el ítem sin
+  `done`.
+- Pregunta del día: **quitada de la app el 2026-12-15, por decidir** (código y 365 preguntas en
+  `../preguntas-parejawidget/`, con `LEEME.md` para volver a ponerla). Salía de la fecha (`questionOf`) y la pregunta
+  iba guardada con cada respuesta (`Profile.answers`); la de la pareja se veía solo tras contestar la propia.
 - Wi‑Fi y datos (0.6.0): por teléfono, para fotos/dibujos y videos, al subir y al bajar. Subida: restricción
   `UNMETERED` en el worker. Bajada: `processPhotos` no pide los trozos y deja la ficha sin procesar; la miniatura
   llega siempre. «Enviar ya» / «Descargar ya» fuerzan con la red que haya.
@@ -124,9 +141,13 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   en ti»); avisa si es nuevo y de las últimas 24 h. Cada quien publica su `log` (últimos 30 estados y toques) y el
   historial junta los dos.
 
-## Estado (2026-12-14)
+## Estado (2026-12-16)
 
-Publicada la **0.20.0** (estado con cualquier emoji, toques e historial). Antes, la **0.19.0** (rediseño de «Nosotros» y
+Publicada la **0.21.0**: visor de fotos y videos en la Galería (`ui/MediaViewer.kt`; el video de la pestaña Foto sigue
+abriendo fuera), lista de deseos, widget «Nosotros», borradores del editor, y hora de publicación y duración de videos.
+No queda nada en curso. La release (R8) se probó en el emulador antes de publicar: visor, borradores y «Nosotros».
+
+Antes, la **0.20.0** (estado con cualquier emoji, toques e historial). Antes, la **0.19.0** (rediseño de «Nosotros» y
 fechas propias), la **0.18.0** (aviso de versión nueva arriba
 en todas las pestañas), la **0.17.0** (copia del
 emparejamiento), la **0.16.0** (nombre «Naranjita» e icono nuevo), la **0.15.0** (aviso push; ver «Siguiente») y la
@@ -180,9 +201,18 @@ visto bueno de Miguel, después de que la pruebe en «Naranjita Pruebas».
 
 - [x] Fase 1 (rediseño) y fase 3 (fechas), que Miguel pidió adelantar: publicadas juntas en la **0.19.0**.
 - [x] Fase 2 (estado y toques): publicada en la **0.20.0** (2026-12-14); Miguel la probó en «Naranjita Pruebas».
-- [ ] **Lo siguiente:** fase 4 lista de deseos (ítems `kind=wish`), fase 5 pregunta del día, fase 6 widget «Nosotros».
+- [x] Fase 4 (deseos), fase 6 (widget «Nosotros») y borradores del editor: publicadas en la **0.21.0** (2026-12-16).
+- [ ] Fase 5 (pregunta del día): **quitada de la app, por decidir** (ver «Decisiones»; todo en `../preguntas-parejawidget/`).
 
-Los números de versión del plan ya no coinciden: lo próximo sería la 0.21.0.
+Por probar de la 0.21.0: el widget «Nosotros» en el teléfono de Miguel, que los dos teléfonos actualicen, y que deseos
+y fechas lleguen entre la app real de los dos.
+
+Hora y duración (0.21.0): `publishedTime` y `durationLabel` en `data/Dates.kt`; la duración sale de MediaStore, así que
+un video recibido no la muestra hasta descargarse. La hora de lo enviado es la de darle a enviar y la de lo recibido la
+`ts` de la subida: difieren si se envió sin red o esperando Wi‑Fi (ofrecido a Miguel que coincidan, sin respuesta).
+
+Para probar la release en el emulador sin publicarla: `assembleRelease`, re-firmar una copia del APK con
+`apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android` e instalarla con `-r` (conserva el emparejamiento).
 
 Ofrecido a Miguel y sin respuesta: poner uno el cumpleaños de la pareja, y repetir una fecha cada mes (mesiversario).
 

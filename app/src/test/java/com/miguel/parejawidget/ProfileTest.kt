@@ -9,6 +9,7 @@ import com.miguel.parejawidget.data.daysSince
 import com.miguel.parejawidget.data.daysUntil
 import com.miguel.parejawidget.data.daysUntilAnnual
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
@@ -67,6 +68,33 @@ class ProfileTest {
         val many = (1..40L).fold(Profile()) { acc, t -> acc.withNudge(Nudge.THINK, t) }
         assertEquals((11..40L).toList(), many.log.map { it.at })
         assertEquals(Nudge.THINK, Nudge.of(Profile.fromJson("{}").nudgeKind))
+    }
+
+    @Test fun deseos() {
+        val playa = Item("a", Item.WISH, "Ir a la playa", at = 10)
+        val cine = Item("b", Item.WISH, "Cine", at = 20)
+        val mine = Profile().put(playa).put(cine)
+        assertEquals(listOf("Cine", "Ir a la playa"), mine.wishes().map { it.title })
+        // Los cumplidos van al final y llegan al otro teléfono.
+        val done = mine.put(cine.copy(done = true, at = 30))
+        assertEquals(listOf("a", "b"), mine.adopt(done).wishes().map { it.id })
+        assertEquals(true, Profile.fromJson(done.toJson()).wishes().last().done)
+        // Una app anterior a los deseos devuelve el ítem sin «cumplido» y a la misma hora.
+        val stripped = Profile().put(cine.copy(at = 30))
+        assertEquals(true, stripped.adopt(done).wishes().single { it.id == "b" }.done)
+        assertEquals(true, done.adopt(stripped).wishes().single { it.id == "b" }.done)
+        // Desmarcar después sí gana.
+        assertEquals(false, done.adopt(Profile().put(cine.copy(at = 40))).wishes().first().done)
+        assertEquals(listOf("a"), mine.put(cine.removed(50)).wishes().map { it.id })
+    }
+
+    @Test fun proximaFecha() {
+        assertNull(Profile().nextDate(Profile(), "Ana", today))
+        val me = Profile(since = "2025-12-20").put(Item("a", Item.PLAN, "Cine", "2026-12-30", at = 1))
+            .put(Item("w", Item.WISH, "Playa", at = 1))
+        assertEquals("Aniversario" to 6L, me.nextDate(Profile(), "Ana", today))
+        assertEquals("Cumpleaños de Ana" to 0L, me.nextDate(Profile(birthday = "2000-12-14"), "Ana", today))
+        assertEquals("Cine" to 16L, me.copy(since = "").nextDate(Profile(), "Ana", today))
     }
 
     @Test fun hitos() {

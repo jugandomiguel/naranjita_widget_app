@@ -48,4 +48,14 @@ class DatesTest {
         assertEquals(99L, tsFromName("naranjita_recibida_99 (1).jpg"))
         assertNull(tsFromName("IMG_2026.jpg"))
     }
+
+    @org.junit.Test fun horaDePublicacion() {
+        val z = java.time.ZoneId.of("UTC")
+        fun at(s: String) = com.miguel.parejawidget.data.publishedTime(java.time.Instant.parse(s).toEpochMilli(), z)
+        org.junit.Assert.assertEquals("6:05 pm", at("2026-12-14T18:05:00Z"))
+        org.junit.Assert.assertEquals("12:03 am", at("2026-12-16T00:03:00Z"))
+        org.junit.Assert.assertEquals("12:30 pm", at("2026-12-16T12:30:00Z"))
+        org.junit.Assert.assertEquals("0:07", com.miguel.parejawidget.data.durationLabel(7_200))
+        org.junit.Assert.assertEquals("1:05", com.miguel.parejawidget.data.durationLabel(65_000))
+    }
 }

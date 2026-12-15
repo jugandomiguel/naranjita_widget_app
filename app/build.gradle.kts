@@ -20,8 +20,8 @@ android {
         applicationId = "com.miguel.parejawidget"
         minSdk = 29
         targetSdk = 37
-        versionCode = 26
-        versionName = "0.20.0"
+        versionCode = 27
+        versionName = "0.21.0"
         // Repo de GitHub donde se publican los releases (owner/repo). Se rellena al crearlo.
         buildConfigField("String", "UPDATE_REPO", "\"jugandomiguel/naranjita_widget_app\"")
         buildConfigField("boolean", "TEST_APP", "false")
@@ -82,6 +82,8 @@ dependencies {
     implementation(libs.exif)
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
     implementation(libs.emoji.picker)
     testImplementation(libs.junit)
     testImplementation(libs.json) // en el teléfono org.json viene con Android

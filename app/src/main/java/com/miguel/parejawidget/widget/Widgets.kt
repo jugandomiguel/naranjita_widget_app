@@ -44,13 +44,14 @@ import kotlinx.coroutines.flow.update
  * Glance deja viva la composición un rato y `updateAll` solo la recompone: lo que se lea fuera de ella queda
  * viejo. Por eso cada widget lee sus archivos dentro y vuelve a leerlos cuando cambia este contador.
  */
-private val version = MutableStateFlow(0)
+internal val version = MutableStateFlow(0)
 
-/** Cualquier widget puede enseñar fotos o dibujos, así que se refrescan todos a la vez. */
+/** Cualquier widget puede enseñar fotos o dibujos (y el de «Nosotros», lo del perfil): se refrescan todos a la vez. */
 suspend fun refreshWidgets(context: Context) {
     version.update { it + 1 }
     PhotoWidget().updateAll(context)
     NotesWidget().updateAll(context)
+    UsWidget().updateAll(context)
 }
 
 /** Qué eligió cada widget puesto; sin elegir, lo que mostraba antes de poder elegir. */

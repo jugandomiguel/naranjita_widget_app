@@ -27,6 +27,8 @@ data class GalleryPhoto(
     val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean, val drawing: Boolean = false,
     /** Recibida de una pareja anterior: no se le pone la cara ni el nombre de la actual. */
     val former: Boolean = false,
+    /** Duración en ms de un video; 0 en imágenes o si MediaStore no la sabe. */
+    val duration: Long = 0,
 )
 
 /** Qué se enseña de la pareja: en la pestaña Foto es todo y cada widget elige lo suyo. */
@@ -123,7 +125,7 @@ object LocalFiles {
         val current = store.partnerTag; val legacy = store.legacyTag
         ctx.contentResolver.query(
             collection(video),
-            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED),
+            arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DURATION),
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path), null,
         )?.use { c ->
             while (c.moveToNext()) {
@@ -135,6 +137,7 @@ object LocalFiles {
                         sent = sent,
                         ts = tsFromName(name) ?: (c.getLong(2) * 1000),
                         video = video,
+                        duration = if (video) c.getLong(3) else 0,
                         former = !sent && !fromPartner(name, current, legacy),
                     ),
                 )

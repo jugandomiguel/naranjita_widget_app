@@ -1,5 +1,6 @@
 package com.miguel.parejawidget.data
 
+import java.time.LocalDate
 import org.json.JSONObject
 
 /**
@@ -49,6 +50,30 @@ data class Profile(
         val old = if (planAt > 0) listOf(Item("plan", Item.PLAN, plan, planDate, deleted = planDate.isEmpty(), at = planAt))
         else emptyList()
         return mergeItems(items, old).filterNot { it.deleted }
+    }
+
+    /** Los deseos a la vista: primero los pendientes, lo último agregado o cumplido arriba. */
+    fun wishes() = visibleItems().filter { it.kind == Item.WISH }.sortedWith(compareBy<Item> { it.done }.thenByDescending { it.at })
+
+    /**
+     * La fecha más cercana para el widget y cuántos días faltan: las propias, el aniversario y el cumpleaños de la
+     * pareja. `null` si no hay ninguna por venir.
+     */
+    fun nextDate(partner: Profile, partnerName: String, today: LocalDate): Pair<String, Long>? {
+        val own = visibleItems().mapNotNull { item ->
+            val days = when (item.kind) {
+                Item.DATE -> daysUntilAnnual(item.date, today)
+                Item.PLAN -> daysUntil(item.date, today)
+                else -> null
+            }
+            days?.let { item.title to it }
+        }
+        // El día en que empezaron no es un aniversario todavía.
+        val anniversary = daysSince(since, today)?.takeIf { it > 0 }?.let { daysUntilAnnual(since, today) }
+        return (own + listOfNotNull(
+            anniversary?.let { "Aniversario" to it },
+            daysUntilAnnual(partner.birthday, today)?.let { "Cumpleaños de $partnerName" to it },
+        )).minByOrNull { it.second }
     }
 
     /** Agrega o reemplaza por id. */

@@ -57,6 +57,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,17 +82,65 @@ object DrawSession {
     var fromCamera = false
         private set
     private var version by mutableIntStateOf(0)
+    /** Hay un dibujo en marcha; falso tras reiniciarse la app, hasta recuperar el borrador. */
+    var active by mutableStateOf(false)
+        private set
+    /** Carpeta del borrador de este dibujo. */
+    var draftId = UUID.randomUUID().toString()
+        private set
+    /** Viene de un borrador: ya tiene retoques aunque no haya nada que deshacer. */
+    private var restored = false
+    private var savedRevision = -1
 
     val drawing: Drawing get() { version; return history.current }
     val canUndo: Boolean get() { version; return history.canUndo }
+    /** Tiene cambios que se perderían al cerrar. */
+    val edited: Boolean get() = canUndo || restored
+    val revision: Int get() = version
+
     fun start(photo: Bitmap? = null, asPhoto: Boolean = false, original: ByteArray? = null, fromCamera: Boolean = false) {
         val (width, height) = photo?.takeIf { asPhoto }?.let { canvasSize(it.width, it.height) } ?: (CANVAS_SIZE to CANVAS_SIZE)
         history = History(Drawing(photo = photo, width = width, height = height))
         this.asPhoto = asPhoto
         this.original = original
         this.fromCamera = fromCamera
+        draftId = UUID.randomUUID().toString()
+        restored = false
+        savedRevision = -1
+        active = true
         version++
     }
+
+    /** Deja la sesión vacía (al cerrar, enviar o descartar). */
+    fun clear() { start(); active = false }
+
+    fun restore(id: String, loaded: Drafts.Loaded) {
+        history = History(loaded.drawing)
+        asPhoto = loaded.asPhoto
+        original = loaded.original
+        fromCamera = loaded.fromCamera
+        draftId = id
+        restored = true
+        savedRevision = version
+        active = true
+        version++
+    }
+
+    /** Guarda el borrador si cambió desde la última vez; sin cambios, borra el que hubiera. Pesado: mejor fuera del hilo principal. */
+    fun autosave(ctx: Context) {
+        if (!active) return
+        val rev = version
+        if (rev == savedRevision) return
+        val id = draftId
+        if (!edited) Drafts.delete(ctx, id, final = false)
+        else runCatching {
+            val current = history.current
+            val scale = 240f / maxOf(current.width, current.height)
+            Drafts.save(ctx, id, current, asPhoto, fromCamera, original, current.toBitmap(scale))
+        }.onFailure { android.util.Log.e("Drafts", "no se pudo guardar el borrador", it); return }
+        savedRevision = rev
+    }
+
     fun change(next: Drawing) { history.change(next); version++ }
     fun undo() { history.undo(); version++ }
 }
@@ -136,7 +185,15 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
 
     val asPhoto = DrawSession.asPhoto
     // Solo pregunta si hay algo que se perdería.
-    fun close() = if (!DrawSession.canUndo && !DrawSession.fromCamera) { DrawSession.start(); onClose() } else discard = true
+    fun close() = if (!DrawSession.edited && !DrawSession.fromCamera) {
+        Drafts.delete(ctx, DrawSession.draftId); DrawSession.clear(); onClose()
+    } else discard = true
+    // Guarda solo, sin esperar a cerrar: así no se pierde si Android cierra la app.
+    val revision = DrawSession.revision
+    LaunchedEffect(revision) {
+        delay(800)
+        withContext(Dispatchers.IO) { runCatching { DrawSession.autosave(ctx) } }
+    }
     BackHandler { close() }
     BackHandler(selected != null) { selected = null }
 
@@ -163,7 +220,7 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
             Button(enabled = !drawing.isEmpty && !sending, onClick = {
                 sending = true
                 scope.launch {
-                    val untouched = DrawSession.original?.takeIf { !DrawSession.canUndo }
+                    val untouched = DrawSession.original?.takeIf { !DrawSession.edited }
                     runCatching {
                         withContext(Dispatchers.IO) {
                             when {
@@ -171,9 +228,10 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                                 asPhoto -> enqueuePhoto(ctx, drawing.toPhoto())
                                 else -> enqueueDrawing(ctx, drawing)
                             }
+                            Drafts.delete(ctx, DrawSession.draftId)
                         }
                     }
-                        .onSuccess { store.lastSentTs = System.currentTimeMillis(); DrawSession.start(); onClose() }
+                        .onSuccess { store.lastSentTs = System.currentTimeMillis(); DrawSession.clear(); onClose() }
                         .onFailure { error = "No se pudo preparar el envío: ${it.message}"; sending = false }
                 }
             }) { ToolIcon(R.drawable.ic_send); Text("  Enviar") }
@@ -430,9 +488,24 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
     }
     if (discard) AlertDialog(
         onDismissRequest = { discard = false },
-        title = { Text(if (asPhoto) "¿Descartar la foto?" else "¿Descartar el dibujo?") },
-        confirmButton = { TextButton(onClick = { discard = false; DrawSession.start(); onClose() }) { Text("Descartar") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Seguir editando") } },
+        title = { Text("¿Salir sin enviar?") },
+        text = { Text(if (DrawSession.edited) "Queda guardado en Borradores para seguir después." else "Se perderá lo que no hayas enviado.") },
+        confirmButton = {
+            Row {
+                if (DrawSession.edited) TextButton(onClick = {
+                    discard = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) { runCatching { DrawSession.autosave(ctx) } }
+                        DrawSession.clear(); onClose()
+                    }
+                }) { Text("Guardar y salir") }
+                TextButton(onClick = {
+                    discard = false
+                    Drafts.delete(ctx, DrawSession.draftId); DrawSession.clear(); onClose()
+                }) { Text("Descartar") }
+            }
+        },
+        dismissButton = { TextButton(onClick = { discard = false }) { Text("Seguir") } },
     )
 }
 
@@ -534,7 +607,7 @@ private fun BrushRow(selected: Brush, color: Int, onPick: (Brush) -> Unit) {
 private const val OPAQUE = 0xFF000000.toInt()
 
 /** El lienzo pintado a [scale] píxeles por unidad. */
-private fun Drawing.toBitmap(scale: Float = 1f): Bitmap =
+internal fun Drawing.toBitmap(scale: Float = 1f): Bitmap =
     Bitmap.createBitmap((width * scale).roundToInt(), (height * scale).roundToInt(), Bitmap.Config.ARGB_8888).also {
         val canvas = android.graphics.Canvas(it)
         canvas.scale(scale, scale)

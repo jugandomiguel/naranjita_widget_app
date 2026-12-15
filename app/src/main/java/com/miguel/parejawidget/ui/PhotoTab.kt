@@ -65,8 +65,19 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
                 // Un dibujo se ve entero; una foto llena la tarjeta.
                 Image(last.image.asImageBitmap(), null, Modifier.fillMaxSize(),
                     contentScale = if (last.drawing) ContentScale.Fit else ContentScale.Crop)
-                if (last.video) PlayBadge(72.dp, Modifier.align(Alignment.Center))
-                Text(ago(last.ts), Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape)
+                if (last.video) {
+                    PlayBadge(72.dp, Modifier.align(Alignment.Center))
+                    // Solo se sabe cuando el video ya se descargó.
+                    val duration by produceState(0L, last.ts, mediaVersion) {
+                        value = withContext(Dispatchers.IO) {
+                            LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == last.ts }?.duration ?: 0L
+                        }
+                    }
+                    if (duration > 0) Text(durationLabel(duration), Modifier.align(Alignment.TopStart).padding(12.dp).clip(CircleShape)
+                        .background(androidx.compose.ui.graphics.Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp),
+                        color = androidx.compose.ui.graphics.Color.White)
+                }
+                Text("${publishedTime(last.ts)}  (${ago(last.ts)})", Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape)
                     .background(androidx.compose.ui.graphics.Color(0x99000000)).padding(horizontal = 14.dp, vertical = 6.dp),
                     color = androidx.compose.ui.graphics.Color.White)
             }
