@@ -3,6 +3,7 @@ package com.miguel.parejawidget.data
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -61,6 +62,15 @@ fun nextMilestone(together: Long): Pair<Long, Long> {
 fun daysUntilAnnual(day: String, today: LocalDate): Long? = parseDay(day)?.let {
     var next = it.withYear(today.year)
     if (next < today) next = it.withYear(today.year + 1)
+    ChronoUnit.DAYS.between(today, next)
+}
+
+/** Días hasta que vuelva a caer ese día del mes; en los meses que no lo tienen, cae el último. */
+fun daysUntilMonthly(day: String, today: LocalDate): Long? = parseDay(day)?.let {
+    fun inMonth(month: YearMonth) = month.atDay(minOf(it.dayOfMonth, month.lengthOfMonth()))
+    val month = YearMonth.from(today)
+    var next = inMonth(month)
+    if (next < today) next = inMonth(month.plusMonths(1))
     ChronoUnit.DAYS.between(today, next)
 }
 

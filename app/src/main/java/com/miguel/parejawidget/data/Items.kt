@@ -4,7 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Algo que agregan los dos en «Nosotros»: una fecha de una sola vez ([PLAN]) o que vuelve cada año ([DATE]).
+ * Algo que agregan los dos en «Nosotros»: una fecha de una sola vez ([PLAN]) o que vuelve cada año ([DATE]) o cada
+ * mes ([MONTH]).
  * Borrar deja la marca [deleted], para que no reaparezca con la copia del otro teléfono.
  */
 data class Item(
@@ -25,6 +26,8 @@ data class Item(
     companion object {
         const val PLAN = "plan"
         const val DATE = "date"
+        /** Tipo aparte y no un dato de [DATE]: la 0.22 reescribe los ítems sin los campos que no conoce. */
+        const val MONTH = "month"
         const val WISH = "wish"
         /** Deseos a la vista, cumplidos incluidos. */
         const val MAX_WISHES = 100

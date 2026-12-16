@@ -1,6 +1,7 @@
 package com.miguel.parejawidget
 
 import com.miguel.parejawidget.data.dayLabel
+import com.miguel.parejawidget.data.daysUntilMonthly
 import com.miguel.parejawidget.data.inHours
 import com.miguel.parejawidget.data.memories
 import com.miguel.parejawidget.data.tsFromName
@@ -9,11 +10,24 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 class DatesTest {
     private fun at(y: Int, m: Int, d: Int, h: Int) = LocalDateTime.of(y, m, d, h, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+
+    @Test fun cadaMes() {
+        fun until(day: String, today: String) = daysUntilMonthly(day, LocalDate.parse(today))
+        assertEquals(0L, until("2026-03-06", "2026-12-06"))
+        assertEquals(21L, until("2026-03-06", "2026-12-16"))
+        assertEquals(4L, until("2026-03-20", "2026-12-16"))
+        // El 31 cae el último día de los meses más cortos.
+        assertEquals(0L, until("2026-01-31", "2026-02-28"))
+        assertEquals(0L, until("2026-01-31", "2028-02-29"))
+        assertEquals(30L, until("2026-01-31", "2026-03-01"))
+        assertNull(until("", "2026-12-16"))
+    }
 
     @Test fun etiquetas() {
         val now = at(2026, 12, 13, 1)

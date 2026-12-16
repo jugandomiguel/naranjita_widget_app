@@ -63,6 +63,7 @@ data class Profile(
         val own = visibleItems().mapNotNull { item ->
             val days = when (item.kind) {
                 Item.DATE -> daysUntilAnnual(item.date, today)
+                Item.MONTH -> daysUntilMonthly(item.date, today)
                 Item.PLAN -> daysUntil(item.date, today)
                 else -> null
             }

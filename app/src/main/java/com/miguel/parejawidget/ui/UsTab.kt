@@ -143,10 +143,18 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit,
             }
         // Las propias que ya pasaron y no se repiten no se muestran.
         val own = items.filter { it.kind != Item.WISH }.mapNotNull { item ->
-            val yearly = item.kind == Item.DATE
-            val days = (if (yearly) daysUntilAnnual(item.date, today) else daysUntil(item.date, today)) ?: return@mapNotNull null
-            val detail = "${wait(days)} · ${if (yearly) "cada año" else longDate(item.date)}"
-            Upcoming(item.icon.ifEmpty { if (yearly) "❤️" else "⏳" }, item.title, days, "¡Hoy: ${item.title}!", detail, onClick = { editing = item })
+            val days = when (item.kind) {
+                Item.DATE -> daysUntilAnnual(item.date, today)
+                Item.MONTH -> daysUntilMonthly(item.date, today)
+                else -> daysUntil(item.date, today)
+            } ?: return@mapNotNull null
+            val every = when (item.kind) {
+                Item.DATE -> "cada año"
+                Item.MONTH -> "cada mes"
+                else -> longDate(item.date)
+            }
+            val detail = "${wait(days)} · $every"
+            Upcoming(item.icon.ifEmpty { if (item.kind == Item.PLAN) "⏳" else "❤️" }, item.title, days, "¡Hoy: ${item.title}!", detail, onClick = { editing = item })
         }
         // Lo más cercano primero.
         val dates = (listOfNotNull(

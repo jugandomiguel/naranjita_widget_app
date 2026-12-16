@@ -143,7 +143,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-16)
 
-Publicada la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
+Publicada la **0.23.0** (2026-12-16): fechas que se repiten cada mes. Antes, la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
 fechas de la app resaltadas y «Sincronizar ahora» con estado. La release (R8) se probó en el emulador antes de publicar.
 En el emulador un video sin reproducir sale en negro (igual en debug); no es un fallo de R8.
 
@@ -227,7 +227,11 @@ Entró:
 - [x] Las fechas que trae la app salen resaltadas; los cumpleaños y el aniversario muestran día y mes. El cumpleaños
       de la pareja es solo lectura (decisión de Miguel: no se pone desde el otro teléfono).
 
-Sin elegir todavía: mesiversario (fechas que se repitan cada mes) y qué hacer con la pregunta del día (fase 5).
+**0.23.0** (publicada el 2026-12-16): fechas «Cada mes» (`Item.MONTH`, `daysUntilMonthly`), probadas por Miguel. Es un tipo
+nuevo y no un campo, porque la 0.22 reescribe los ítems sin lo que no conoce; un teléfono con la 0.22 la trata como fecha de
+una vez (si ya pasó, no la muestra).
+
+Sin elegir todavía: qué hacer con la pregunta del día (fase 5).
 
 Para probar la release en el emulador sin publicarla: `assembleRelease`, re-firmar una copia del APK con
 `apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android` e instalarla con `-r` (conserva el emparejamiento).

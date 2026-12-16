@@ -76,16 +76,20 @@ private fun EmojiDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
 
 private val icons = listOf("❤️", "⏳", "✈️", "🏖️", "🍽️", "🍿", "🎵", "🎉", "🏠", "⭐")
 
-/** Crear o cambiar una fecha, que se repite cada año o cuenta atrás una sola vez. [onRemove] nulo = es nueva. */
+private val repeats = listOf(Item.PLAN to "No", Item.MONTH to "Cada mes", Item.DATE to "Cada año")
+
+/** Crear o cambiar una fecha, que se repite cada mes o cada año, o cuenta atrás una sola vez. [onRemove] nulo = es nueva. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ItemDialog(item: Item, onDismiss: () -> Unit, onRemove: (() -> Unit)?, onSave: (Item) -> Unit) {
-    var yearly by remember { mutableStateOf(item.kind == Item.DATE) }
+    var kind by remember { mutableStateOf(item.kind) }
     var title by remember { mutableStateOf(item.title) }
     var date by remember { mutableStateOf(item.date) }
-    var icon by remember { mutableStateOf(item.icon.ifEmpty { if (item.kind == Item.DATE) "❤️" else "⏳" }) }
+    var icon by remember { mutableStateOf(item.icon.ifEmpty { if (item.kind == Item.PLAN) "⏳" else "❤️" }) }
     var picking by remember { mutableStateOf(false) }
     // Una fecha pasada que no se repite no se vería en ningún sitio.
-    val valid = if (yearly) date.isNotEmpty() else daysUntil(date, LocalDate.now()) != null
+    val once = kind == Item.PLAN
+    val valid = if (!once) date.isNotEmpty() else daysUntil(date, LocalDate.now()) != null
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Fecha") },
@@ -96,9 +100,13 @@ internal fun ItemDialog(item: Item, onDismiss: () -> Unit, onRemove: (() -> Unit
                     label = { Text("¿Qué es?") },
                 )
                 OutlinedButton(onClick = { picking = true }) { Text(if (date.isEmpty()) "Elegir fecha" else longDate(date)) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Repetir cada año", Modifier.weight(1f))
-                    Switch(yearly, { yearly = it })
+                Text("Se repite", style = MaterialTheme.typography.labelLarge)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    repeats.forEachIndexed { i, (value, label) ->
+                        SegmentedButton(
+                            kind == value, { kind = value }, SegmentedButtonDefaults.itemShape(i, repeats.size), icon = {},
+                        ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+                    }
                 }
                 if (!valid && date.isNotEmpty()) Text(
                     "Si no se repite, elige una fecha de hoy en adelante.",
@@ -114,7 +122,6 @@ internal fun ItemDialog(item: Item, onDismiss: () -> Unit, onRemove: (() -> Unit
         confirmButton = {
             TextButton(
                 onClick = {
-                    val kind = if (yearly) Item.DATE else Item.PLAN
                     onSave(item.copy(kind = kind, title = title.trim(), date = date, icon = icon, deleted = false))
                 },
                 enabled = title.isNotBlank() && valid,
@@ -128,7 +135,7 @@ internal fun ItemDialog(item: Item, onDismiss: () -> Unit, onRemove: (() -> Unit
         },
     )
     // Lo que no se repite mira hacia delante; lo que se celebra puede haber empezado cualquier día.
-    if (picking) DayPicker(date, future = if (yearly) null else true, { picking = false }) { date = it; picking = false }
+    if (picking) DayPicker(date, future = if (once) true else null, { picking = false }) { date = it; picking = false }
 }
 
 /** El selector trabaja en medianoche UTC; aquí solo interesa el día. [future]: de hoy en adelante, hasta hoy o, nulo, cualquiera. */
