@@ -35,7 +35,8 @@ data class GalleryPhoto(
 enum class Show(val label: String) { ALL("Todo"), PHOTOS("Solo fotos"), DRAWINGS("Solo dibujos") }
 
 /** Lo último que llegó de la pareja. */
-data class Latest(val image: Bitmap, val ts: Long, val video: Boolean, val drawing: Boolean)
+/** [ts] es la hora que se muestra (cuándo le dio a enviar) y [uploaded] la de subida, que decide qué es lo último. */
+data class Latest(val image: Bitmap, val ts: Long, val uploaded: Long, val video: Boolean, val drawing: Boolean)
 
 object LocalFiles {
     /** La app de pruebas guarda en álbumes aparte para no mezclarse con las fotos reales. */
@@ -43,7 +44,11 @@ object LocalFiles {
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "partner").apply { mkdirs() }
 
-    fun savePartnerThumb(ctx: Context, jpeg: ByteArray, ts: Long, video: Boolean) {
+    private fun shownTs(ctx: Context, name: String, uploaded: Long) =
+        File(dir(ctx), "$name.at").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: uploaded
+
+    fun savePartnerThumb(ctx: Context, jpeg: ByteArray, ts: Long, at: Long, video: Boolean) {
+        File(dir(ctx), "latest.at").writeText(at.toString())
         File(dir(ctx), "latest.jpg").writeBytes(jpeg)
         File(dir(ctx), "latest.ts").writeText(ts.toString())
         File(dir(ctx), "latest.video").let { if (video) it.createNewFile() else it.delete() }
@@ -54,7 +59,8 @@ object LocalFiles {
     fun partnerTs(ctx: Context): Long = File(dir(ctx), "latest.ts").takeIf { it.exists() }?.readText()?.toLongOrNull() ?: 0
 
     // El último dibujo recibido.
-    fun saveDrawingThumb(ctx: Context, jpeg: ByteArray, ts: Long) {
+    fun saveDrawingThumb(ctx: Context, jpeg: ByteArray, ts: Long, at: Long) {
+        File(dir(ctx), "drawing.at").writeText(at.toString())
         File(dir(ctx), "drawing.jpg").writeBytes(jpeg)
         File(dir(ctx), "drawing.ts").writeText(ts.toString())
     }
@@ -65,10 +71,10 @@ object LocalFiles {
     /** Lo más nuevo recibido de entre lo que pida [show]. */
     fun latest(ctx: Context, show: Show): Latest? {
         val photo = if (show == Show.DRAWINGS) null
-            else partnerThumb(ctx)?.let { Latest(it, partnerTs(ctx), partnerIsVideo(ctx), drawing = false) }
+            else partnerThumb(ctx)?.let { Latest(it, shownTs(ctx, "latest", partnerTs(ctx)), partnerTs(ctx), partnerIsVideo(ctx), drawing = false) }
         val drawing = if (show == Show.PHOTOS) null
-            else drawingThumb(ctx)?.let { Latest(it, drawingTs(ctx), video = false, drawing = true) }
-        return listOfNotNull(photo, drawing).maxByOrNull { it.ts }
+            else drawingThumb(ctx)?.let { Latest(it, shownTs(ctx, "drawing", drawingTs(ctx)), drawingTs(ctx), video = false, drawing = true) }
+        return listOfNotNull(photo, drawing).maxByOrNull { it.uploaded }
     }
 
     /** Fotos hechas que aún no terminan de subirse. */

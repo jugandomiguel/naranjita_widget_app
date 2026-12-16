@@ -18,6 +18,7 @@ import java.io.File
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.cancellation.CancellationException
 import java.util.Calendar
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
@@ -145,6 +146,13 @@ object Scheduler {
     fun syncNow(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-now", ExistingWorkPolicy.REPLACE,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).build())
 
+    /** El botón de Ajustes: con nombre propio, para que un aviso que llegue no lo cancele. Devuelve su id para seguirlo. */
+    fun syncManual(ctx: Context): UUID {
+        val work = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online).build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("sync-manual", ExistingWorkPolicy.REPLACE, work)
+        return work.id
+    }
+
     /** Llegó un aviso: recoger ya. Si hay otra recogida en marcha, va detrás sin cortarla. */
     fun pushSync(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-push", ExistingWorkPolicy.APPEND_OR_REPLACE,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(online)
@@ -163,7 +171,10 @@ object Scheduler {
     fun send(
         ctx: Context, photoId: String, path: String,
         policy: ExistingWorkPolicy = ExistingWorkPolicy.KEEP, force: Boolean = false,
+        /** Cuándo se le dio a enviar; los reintentos no lo pasan y conservan el guardado. */
+        at: Long = 0,
     ) {
+        if (at > 0) Store(ctx).setSentAt(photoId, at)
         val video = File(path).extension in listOf("video", "mp4")
         val wifi = !force && Store(ctx).wifiOnly(video, upload = true)
         WorkManager.getInstance(ctx).enqueueUniqueWork(

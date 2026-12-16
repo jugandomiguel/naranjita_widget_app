@@ -138,29 +138,31 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit,
         val anniversary = together?.takeIf { it > 0 }?.let { daysUntilAnnual(me.since, today) }
         // Los dos cumpleaños salen siempre; sin fecha van al final, con lo que falta por hacer.
         fun birthday(icon: String, title: String, day: String, cheer: String, missing: String, onClick: (() -> Unit)?) =
-            daysUntilAnnual(day, today).let { Upcoming(icon, title, it, cheer, it?.let(::wait) ?: missing, onClick) }
+            daysUntilAnnual(day, today).let {
+                Upcoming(icon, title, it, cheer, it?.let { n -> "${wait(n)} · ${shortDate(day)}" } ?: missing, onClick, fixed = true)
+            }
         // Las propias que ya pasaron y no se repiten no se muestran.
         val own = items.filter { it.kind != Item.WISH }.mapNotNull { item ->
             val yearly = item.kind == Item.DATE
             val days = (if (yearly) daysUntilAnnual(item.date, today) else daysUntil(item.date, today)) ?: return@mapNotNull null
             val detail = "${wait(days)} · ${if (yearly) "cada año" else longDate(item.date)}"
-            Upcoming(item.icon.ifEmpty { if (yearly) "❤️" else "⏳" }, item.title, days, "¡Hoy: ${item.title}!", detail) { editing = item }
+            Upcoming(item.icon.ifEmpty { if (yearly) "❤️" else "⏳" }, item.title, days, "¡Hoy: ${item.title}!", detail, onClick = { editing = item })
         }
         // Lo más cercano primero.
         val dates = (listOfNotNull(
-            anniversary?.let { Upcoming("💍", "Aniversario", it, "¡Hoy es su aniversario! 🎉", wait(it)) },
+            anniversary?.let { Upcoming("💍", "Aniversario", it, "¡Hoy es su aniversario! 🎉", "${wait(it)} · ${shortDate(me.since)}", fixed = true) },
             birthday("🎂", "Tu cumpleaños", me.birthday, "¡Hoy es tu cumpleaños!", "Toca para ponerlo") { pickBirthday = true },
             birthday("🎁", "Cumpleaños de $partnerName", partner.birthday, "¡Hoy cumple años $partnerName!", "Aún no lo ha puesto", null),
             together?.takeIf { it > 0 }?.let {
                 val (goal, left) = nextMilestone(it)
-                Upcoming("🏆", "$goal días juntos", left, "¡Hoy cumplen $goal días juntos!", wait(left))
+                Upcoming("🏆", "$goal días juntos", left, "¡Hoy cumplen $goal días juntos!", wait(left), fixed = true)
             },
         ) + own).sortedBy { it.days ?: Long.MAX_VALUE }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CardTitle("Fechas")
                 dates.forEach { d ->
-                    if (d.days == 0L) Line(d.icon, d.today, "Hoy", d.onClick) else Line(d.icon, d.title, d.detail, d.onClick)
+                    if (d.days == 0L) Line(d.icon, d.today, "Hoy", d.onClick, d.fixed) else Line(d.icon, d.title, d.detail, d.onClick, d.fixed)
                 }
                 TextButton(
                     onClick = { editing = Item(UUID.randomUUID().toString(), Item.DATE) },
@@ -199,6 +201,8 @@ fun UsTab(store: Store, version: Int, onChanged: () -> Unit, onEdit: () -> Unit,
 private class Upcoming(
     val icon: String, val title: String, val days: Long?, val today: String, val detail: String,
     val onClick: (() -> Unit)? = null,
+    /** De las que trae la app; las agregadas a mano no lo son. */
+    val fixed: Boolean = false,
 )
 
 private fun wait(days: Long) = inDays(days).replaceFirstChar(Char::uppercase)
@@ -209,18 +213,21 @@ private fun CardTitle(text: String) =
 
 /** Renglón de tarjeta: icono en un círculo, título y detalle; con [onClick] se puede tocar. */
 @Composable
-internal fun Line(icon: String, title: String, detail: String, onClick: (() -> Unit)? = null) {
-    val tap = if (onClick == null) Modifier else Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
+internal fun Line(icon: String, title: String, detail: String, onClick: (() -> Unit)? = null, highlight: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val tap = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
     Row(
-        Modifier.fillMaxWidth().then(tap).padding(vertical = 2.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+            .then(if (highlight) Modifier.background(colors.primaryContainer) else Modifier)
+            .then(tap).padding(horizontal = 8.dp, vertical = if (highlight) 8.dp else 2.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            Modifier.size(44.dp).clip(CircleShape).background(if (highlight) colors.surface else colors.secondaryContainer),
             Alignment.Center,
         ) { Text(icon, style = MaterialTheme.typography.titleLarge) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (highlight) FontWeight.SemiBold else null)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (onClick != null) Icon(

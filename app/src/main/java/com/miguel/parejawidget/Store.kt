@@ -81,7 +81,10 @@ class Store(ctx: Context) {
     /** Momento del envío de un video cuya copia comprimida hay que guardar en la galería (0 = no). */
     fun copyTs(id: String) = p.getLong("copy:$id", 0)
     fun setCopyTs(id: String, ts: Long) = p.edit().putLong("copy:$id", ts).apply()
-    fun forgetSend(id: String) = p.edit().remove("up:$id").remove("copy:$id").apply()
+    /** Cuándo se le dio a enviar: es la hora que ven los dos, aunque suba más tarde (0 = no se sabe). */
+    fun sentAt(id: String) = p.getLong("at:$id", 0)
+    fun setSentAt(id: String, ts: Long) = p.edit().putLong("at:$id", ts).apply()
+    fun forgetSend(id: String) = p.edit().remove("up:$id").remove("copy:$id").remove("at:$id").apply()
     /** Si la foto y los datos propios de «Nosotros» ya subieron (la clave guardada es la de antes). */
     var profileUploaded: Boolean
         get() = p.getBoolean("avatarUp", true)

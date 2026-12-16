@@ -46,6 +46,8 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
     val scope = rememberCoroutineScope()
     var latest by remember { mutableStateOf(LocalFiles.latest(ctx, Show.ALL)) }
     LaunchedEffect(mediaVersion) { latest = LocalFiles.latest(ctx, Show.ALL) }
+    var viewing by remember { mutableStateOf<GalleryPhoto?>(null) }
+    viewing?.let { v -> MediaViewer(listOf(v), v, onClose = { viewing = null }, onDraw = {}) }
 
     Column(Modifier.fillMaxSize().padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = MenuSpace), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -58,7 +60,7 @@ fun PhotoTab(store: Store, status: String, onStatus: (String) -> Unit, mediaVers
                     val saved = withContext(Dispatchers.IO) {
                         LocalFiles.gallery(ctx).firstOrNull { it.video && !it.sent && it.ts == last.ts }
                     }
-                    if (saved != null) { onStatus(""); openMedia(ctx, saved) }
+                    if (saved != null) { onStatus(""); viewing = saved }
                     else onStatus(if (Kind.VIDEO in Cloud.waiting.value) "El video espera Wi‑Fi" else "El video todavía se está descargando")
                 }
             }) {
@@ -119,11 +121,12 @@ fun ProgressLine(label: String, percent: Int) {
 
 /** Guarda la foto en la galería del teléfono y la deja en el outbox para subirla. */
 fun enqueuePhoto(ctx: Context, bytes: ByteArray) {
-    runCatching { LocalFiles.saveToGallery(ctx, bytes, "naranjita_enviada_${System.currentTimeMillis()}.jpg") }
+    val ts = System.currentTimeMillis()
+    runCatching { LocalFiles.saveToGallery(ctx, bytes, "naranjita_enviada_$ts.jpg") }
     LocalFiles.saveSentThumb(ctx, bytes)
     val id = UUID.randomUUID().toString()
     val out = File(LocalFiles.outbox(ctx), "$id.jpg").apply { writeBytes(bytes) }
-    Scheduler.send(ctx, id, out.path)
+    Scheduler.send(ctx, id, out.path, at = ts)
 }
 
 /** La cámara del teléfono con límite de duración (algunas lo ignoran: igual se recorta al comprimir). */
@@ -154,7 +157,7 @@ fun enqueueVideo(ctx: Context, store: Store, source: () -> InputStream, fromCame
     if (!keptOriginal) store.setCopyTs(id, ts)
     LocalFiles.saveSentThumb(ctx, poster)
     val long = Videos.durationMs(file) > Videos.MAX_SECONDS * 1000 + 500
-    Scheduler.send(ctx, id, file.path)
+    Scheduler.send(ctx, id, file.path, at = ts)
     return long
 }
 

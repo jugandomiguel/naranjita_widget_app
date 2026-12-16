@@ -71,6 +71,8 @@ object Cloud {
     // ---------- Fotos ----------
 
     private fun chunkName(i: Int) = i.toString().padStart(4, '0')
+    /** La hora que se muestra; lo enviado por una versión anterior solo trae la de subida. */
+    private fun shownAt(d: DocumentSnapshot, ts: Long) = d.getLong("at")?.coerceAtMost(ts) ?: ts
     /** Los videos usan "parts" en vez de "n": así una versión anterior los ignora en lugar de estropearlos. */
     private fun partsOf(d: DocumentSnapshot): Int? = (d.getLong("n") ?: d.getLong("parts"))?.toInt()
 
@@ -104,6 +106,8 @@ object Cloud {
         )
         if (kind == Kind.VIDEO) data["parts"] = n else data["n"] = n
         if (kind != Kind.PHOTO) data["kind"] = kind.name.lowercase()
+        // "ts" es la hora de subida y ordena el buzón; "at" es solo la que se muestra.
+        s.sentAt(id).takeIf { it > 0 }?.let { data["at"] = it }
         doc.set(data).await()
         Push.notifyPartner(s)
     }
@@ -133,12 +137,12 @@ object Cloud {
             // Una atrasada no debe tapar a la más nueva. Fotos y dibujos se guardan aparte para los widgets.
             if (kind == Kind.DRAWING) {
                 if (ts >= LocalFiles.drawingTs(ctx)) {
-                    LocalFiles.saveDrawingThumb(ctx, thumb, ts)
+                    LocalFiles.saveDrawingThumb(ctx, thumb, ts, shownAt(d, ts))
                     refreshWidgets(ctx)
                     onThumb()
                 }
             } else if (ts >= LocalFiles.partnerTs(ctx)) {
-                LocalFiles.savePartnerThumb(ctx, thumb, ts, kind == Kind.VIDEO)
+                LocalFiles.savePartnerThumb(ctx, thumb, ts, shownAt(d, ts), kind == Kind.VIDEO)
                 refreshWidgets(ctx)
                 onThumb()
             }
@@ -192,7 +196,7 @@ object Cloud {
         }.onFailure { if (it is java.io.IOException) return false }.isSuccess
         if (!intact) { s.markProcessed(d.id); dir.deleteRecursively(); return false } // alterada: no se reintenta en bucle
         // Si falla el guardado (p. ej. sin espacio) queda en Firestore y se reintenta luego.
-        val name = receivedName(ts, s.partnerTag ?: return false, video)
+        val name = receivedName(shownAt(d, ts), s.partnerTag ?: return false, video)
         val saved = runCatching {
             if (kind == Kind.DRAWING) LocalFiles.saveDrawing(ctx, full, name) else LocalFiles.saveToGallery(ctx, full, name, video)
         }

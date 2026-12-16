@@ -1,5 +1,10 @@
 package com.miguel.parejawidget.ui
 
+import android.net.ConnectivityManager
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import java.util.UUID
+import kotlinx.coroutines.flow.flowOf
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -66,7 +71,7 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
         OutlinedButton(onClick = { confirm = true }) { Text("Desvincular pareja") }
 
         Section("App")
-        OutlinedButton(onClick = { Scheduler.syncNow(ctx) }) { Text("Sincronizar ahora") }
+        SyncButton()
         Text("Versión ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
         Text("Si el widget tarda en actualizarse, quita a la app de la optimización de batería.", style = MaterialTheme.typography.bodySmall)
     }
@@ -77,6 +82,37 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
         confirmButton = { TextButton(onClick = { store.unpair(); LocalFiles.clearPartnerAvatar(ctx); confirm = false; onUnpaired() }) { Text("Desvincular") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
     )
+}
+
+/** «Sincronizar ahora», diciendo en qué va. */
+@Composable
+private fun SyncButton() {
+    val ctx = LocalContext.current
+    var id by remember { mutableStateOf<UUID?>(null) }
+    val info by remember(id) {
+        id?.let { WorkManager.getInstance(ctx).getWorkInfoByIdFlow(it) } ?: flowOf(null)
+    }.collectAsState(null)
+    val waiting by Cloud.waiting.collectAsState()
+    val state = info?.state
+    val retrying = state == WorkInfo.State.ENQUEUED && (info?.runAttemptCount ?: 0) > 0
+    val offline = state == WorkInfo.State.ENQUEUED && !retrying &&
+        ctx.getSystemService(ConnectivityManager::class.java).activeNetwork == null
+    val busy = id != null && !retrying && !offline && state?.isFinished != true
+    OutlinedButton(onClick = { id = Scheduler.syncManual(ctx) }, enabled = !busy) {
+        if (busy) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(if (busy) "Sincronizando…" else "Sincronizar ahora")
+    }
+    val message = when {
+        offline -> "Sin conexión. Se sincronizará cuando vuelva."
+        retrying -> "No se pudo sincronizar. Se reintentará sola."
+        state == WorkInfo.State.SUCCEEDED -> if (waiting.isEmpty()) "Listo, todo al día ✓" else "Listo. Hay archivos esperando Wi‑Fi."
+        state == WorkInfo.State.FAILED || state == WorkInfo.State.CANCELLED -> "No se pudo sincronizar"
+        else -> null
+    }
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable

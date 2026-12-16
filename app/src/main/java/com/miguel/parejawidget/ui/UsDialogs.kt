@@ -164,4 +164,8 @@ internal fun DayPicker(current: String, future: Boolean?, onDismiss: () -> Unit,
 internal fun longDate(day: String): String =
     parseDay(day)?.format(DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es"))).orEmpty()
 
+/** Día y mes, para lo que se repite cada año. */
+internal fun shortDate(day: String): String =
+    parseDay(day)?.format(DateTimeFormatter.ofPattern("d 'de' MMMM", Locale.forLanguageTag("es"))).orEmpty()
+
 internal fun inDays(n: Long) = if (n == 1L) "mañana" else "en $n días"

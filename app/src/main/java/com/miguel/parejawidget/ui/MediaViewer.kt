@@ -3,6 +3,10 @@ package com.miguel.parejawidget.ui
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -48,10 +52,15 @@ import kotlinx.coroutines.withContext
 private const val MAX_SIDE = 2160
 private const val MAX_ZOOM = 5f
 
-/** Foto, dibujo o video a pantalla completa, sin salir de la app. */
+/** Foto, dibujo o video a pantalla completa, sin salir de la app. Se abre en [start] y se desliza por [items]. */
 @Composable
-fun MediaViewer(p: GalleryPhoto, onClose: () -> Unit, onDraw: () -> Unit) {
+fun MediaViewer(items: List<GalleryPhoto>, start: GalleryPhoto, onClose: () -> Unit, onDraw: (GalleryPhoto) -> Unit) {
     val ctx = LocalContext.current
+    if (items.isEmpty()) return
+    val pager = rememberPagerState(items.indexOfFirst { it.uri == start.uri }.coerceAtLeast(0)) { items.size }
+    var zoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(pager.settledPage) { zoomed = false }
+    val p = items[pager.currentPage.coerceIn(items.indices)]
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -73,12 +82,21 @@ fun MediaViewer(p: GalleryPhoto, onClose: () -> Unit, onDraw: () -> Unit) {
                     )
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f).clipToBounds(), Alignment.Center) {
-                key(p.uri) { if (p.video) VideoContent(p.uri) else ImageContent(p.uri) }
+            HorizontalPager(
+                pager, Modifier.fillMaxWidth().weight(1f).clipToBounds(), userScrollEnabled = !zoomed,
+                pageSpacing = 16.dp, key = { items[it].uri.toString() },
+            ) { page ->
+                val item = items[page]
+                val settled = page == pager.settledPage
+                Box(Modifier.fillMaxSize().clipToBounds(), Alignment.Center) {
+                    // Solo tiene reproductor el video en el que se quedó; los de al lado enseñan su primer cuadro.
+                    if (!item.video) ImageContent(item.uri, settled) { zoomed = it }
+                    else VideoPage(item.uri, settled)
+                }
             }
             Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton(onClick = { openMedia(ctx, p) }) { Text("Ver en la galería") }
-                if (!p.video) TextButton(onClick = onDraw) { Text("Dibujar encima") }
+                if (!p.video) TextButton(onClick = { onDraw(p) }) { Text("Dibujar encima") }
             }
         }
     }
@@ -88,7 +106,7 @@ fun MediaViewer(p: GalleryPhoto, onClose: () -> Unit, onDraw: () -> Unit) {
 private fun Failed() = Text("No se pudo abrir", color = Color.White)
 
 @Composable
-private fun ImageContent(uri: Uri) {
+private fun ImageContent(uri: Uri, settled: Boolean, onZoomed: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     val image by produceState<Bitmap?>(null) {
@@ -107,6 +125,9 @@ private fun ImageContent(uri: Uri) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    // Ampliada, el dedo mueve la foto; sin ampliar, pasa a la siguiente.
+    val zoomedIn = zoom > 1f
+    LaunchedEffect(settled, zoomedIn) { if (settled) onZoomed(zoomedIn) else { zoom = 1f; offset = Offset.Zero } }
     fun clamp(o: Offset, z: Float): Offset {
         val x = size.width * (z - 1) / 2; val y = size.height * (z - 1) / 2
         return Offset(o.x.coerceIn(-x, x), o.y.coerceIn(-y, y))
@@ -134,6 +155,7 @@ private fun ImageContent(uri: Uri) {
                             offset = clamp(offset * (z / zoom) + pan, z)
                             zoom = z
                         }
+                        if (zoom > 1f || e.changes.size > 1) e.changes.forEach { if (it.positionChanged()) it.consume() }
                     } while (e.changes.any { it.pressed })
                 }
             }
@@ -142,18 +164,47 @@ private fun ImageContent(uri: Uri) {
     )
 }
 
+/**
+ * La portada se queda puesta hasta que el reproductor pinta su primer cuadro: antes de eso es negro. Se carga una
+ * vez por página, así que ya está lista al soltar el dedo.
+ */
 @Composable
-private fun VideoContent(uri: Uri) {
+private fun VideoPage(uri: Uri, settled: Boolean) {
+    val ctx = LocalContext.current
+    val cover by produceState<Bitmap?>(null) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                // El primer cuadro: la miniatura de MediaStore puede ser de cualquier momento.
+                MediaMetadataRetriever().use {
+                    it.setDataSource(ctx, uri)
+                    it.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 1080, 1920)
+                }
+            }.getOrNull()
+        }
+    }
+    var rendered by remember { mutableStateOf(false) }
+    if (settled) VideoContent(uri) { rendered = it } else SideEffect { rendered = false }
+    if (!settled || !rendered) {
+        cover?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+    }
+    if (!settled) PlayBadge(72.dp)
+}
+
+@Composable
+private fun VideoContent(uri: Uri, onRendered: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     var failed by remember { mutableStateOf(false) }
     val player = remember {
         ExoPlayer.Builder(ctx).build().apply {
             addListener(object : Player.Listener {
-                override fun onPlayerError(error: PlaybackException) { failed = true }
+                override fun onPlayerError(error: PlaybackException) { failed = true; onRendered(true) }
+                override fun onRenderedFirstFrame() {
+                    onRendered(true)
+                }
             })
             setMediaItem(MediaItem.fromUri(uri))
+            // Queda en el primer cuadro: reproducir lo decide quien mira.
             prepare()
-            playWhenReady = true
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }

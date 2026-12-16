@@ -624,9 +624,10 @@ private fun Drawing.toPhoto(): ByteArray {
 private fun enqueueDrawing(ctx: Context, drawing: Drawing) {
     val bitmap = drawing.toBitmap()
     val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
-    LocalFiles.saveDrawing(ctx, bytes, "naranjita_enviada_${System.currentTimeMillis()}.jpg")
+    val ts = System.currentTimeMillis()
+    LocalFiles.saveDrawing(ctx, bytes, "naranjita_enviada_$ts.jpg")
     LocalFiles.saveSentThumb(ctx, bytes)
     val id = UUID.randomUUID().toString()
     val out = File(LocalFiles.outbox(ctx), "$id.draw").apply { writeBytes(bytes) }
-    Scheduler.send(ctx, id, out.path)
+    Scheduler.send(ctx, id, out.path, at = ts)
 }

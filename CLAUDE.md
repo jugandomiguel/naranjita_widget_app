@@ -143,9 +143,13 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-16)
 
-Publicada la **0.21.0**: visor de fotos y videos en la Galería (`ui/MediaViewer.kt`; el video de la pestaña Foto sigue
+Publicada la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
+fechas de la app resaltadas y «Sincronizar ahora» con estado. La release (R8) se probó en el emulador antes de publicar.
+En el emulador un video sin reproducir sale en negro (igual en debug); no es un fallo de R8.
+
+Antes, la **0.21.0**: visor de fotos y videos en la Galería (`ui/MediaViewer.kt`; el video de la pestaña Foto sigue
 abriendo fuera), lista de deseos, widget «Nosotros», borradores del editor, y hora de publicación y duración de videos.
-No queda nada en curso. La release (R8) se probó en el emulador antes de publicar: visor, borradores y «Nosotros».
+La release (R8) se probó en el emulador antes de publicar: visor, borradores y «Nosotros».
 
 Antes, la **0.20.0** (estado con cualquier emoji, toques e historial). Antes, la **0.19.0** (rediseño de «Nosotros» y
 fechas propias), la **0.18.0** (aviso de versión nueva arriba
@@ -211,10 +215,22 @@ Hora y duración (0.21.0): `publishedTime` y `durationLabel` en `data/Dates.kt`;
 un video recibido no la muestra hasta descargarse. La hora de lo enviado es la de darle a enviar y la de lo recibido la
 `ts` de la subida: difieren si se envió sin red o esperando Wi‑Fi (ofrecido a Miguel que coincidan, sin respuesta).
 
+**0.22.0** (publicada el 2026-12-16). Por probar en los teléfonos reales; la hora igual necesita la versión en los dos.
+
+Entró:
+- [x] «Sincronizar ahora» dice en qué va (trabajo `sync-manual`, aparte para que un aviso push no lo cancele).
+- [x] El video de la pestaña Foto se abre en `MediaViewer`.
+- [x] Misma hora de publicación en los dos: la ficha lleva `at` (cuándo se le dio a enviar); `ts` sigue siendo la subida
+      y decide qué es lo último. Necesita la versión nueva en los dos teléfonos y no corrige lo ya recibido.
+- [x] Deslizar entre fotos y videos dentro del visor (con zoom, el dedo mueve la foto). Los videos no arrancan solos (pedido de Miguel): quedan en el primer cuadro hasta darle play, y
+      conservan ese cuadro encima hasta `onRenderedFirstFrame`: ExoPlayer es negro ~0,5–0,8 s en el teléfono de Miguel.
+- [x] Las fechas que trae la app salen resaltadas; los cumpleaños y el aniversario muestran día y mes. El cumpleaños
+      de la pareja es solo lectura (decisión de Miguel: no se pone desde el otro teléfono).
+
+Sin elegir todavía: mesiversario (fechas que se repitan cada mes) y qué hacer con la pregunta del día (fase 5).
+
 Para probar la release en el emulador sin publicarla: `assembleRelease`, re-firmar una copia del APK con
 `apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android` e instalarla con `-r` (conserva el emparejamiento).
-
-Ofrecido a Miguel y sin respuesta: poner uno el cumpleaños de la pareja, y repetir una fecha cada mes (mesiversario).
 
 Sin probar de la 0.19.0: la compilación release en un dispositivo, y que las fechas propias lleguen entre la app real de
 los dos (la de la pareja no las ve hasta actualizar).

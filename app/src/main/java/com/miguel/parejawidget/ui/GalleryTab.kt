@@ -161,7 +161,7 @@ fun GalleryTab(
         }
     }
     selected?.let { p ->
-        MediaViewer(p, onClose = { selected = null }, onDraw = { selected = null; onDraw(p) })
+        MediaViewer(list, p, onClose = { selected = null }, onDraw = { selected = null; onDraw(it) })
     }
 }
 
