@@ -37,6 +37,10 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
         Section("Wi‑Fi y datos")
         NetworkRows(store, "Fotos y dibujos", video = false)
         NetworkRows(store, "Videos", video = true)
+        var keepPhoto by remember { mutableStateOf(store.keepOriginalPhoto) }
+        SwitchRow("Guardar la foto original", "Al enviar una foto editada, guarda también la de antes de editarla, en el álbum «Naranjita Originales».", keepPhoto) {
+            keepPhoto = it; store.keepOriginalPhoto = it
+        }
         var keep by remember { mutableStateOf(store.keepOriginalVideo) }
         SwitchRow("Guardar el video original", "Al grabar desde la app. Apagado, solo se guarda la copia ligera que se envía.", keep) {
             keep = it; store.keepOriginalVideo = it

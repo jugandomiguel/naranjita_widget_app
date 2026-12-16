@@ -72,6 +72,10 @@ class Store(ctx: Context) {
         p.edit().putStringSet("done", s).apply()
     }
 
+    /** Al enviar una foto retocada, guardar también la de antes de retocarla. */
+    var keepOriginalPhoto: Boolean
+        get() = p.getBoolean("keepOriginalPhoto", false)
+        set(v) = p.edit().putBoolean("keepOriginalPhoto", v).apply()
     var keepOriginalVideo: Boolean
         get() = p.getBoolean("keepOriginal", true)
         set(v) = p.edit().putBoolean("keepOriginal", v).apply()

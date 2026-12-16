@@ -96,6 +96,10 @@ object LocalFiles {
     fun drawings(ctx: Context): List<GalleryPhoto> =
         media(ctx, false, "$DRAWINGS/").map { it.copy(drawing = true) }.sortedByDescending { it.ts }
 
+    /** La foto de antes de retocarla. En álbum aparte: en el principal la Galería la tomaría por una recibida. */
+    fun saveOriginal(ctx: Context, bytes: ByteArray, ts: Long) =
+        insert(ctx, "naranjita_original_$ts.jpg", false, "Pictures/$ALBUM Originales") { it.write(bytes) }
+
     fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) =
         insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } }
 

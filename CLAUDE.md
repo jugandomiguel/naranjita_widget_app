@@ -83,6 +83,9 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   y restaurarlo.
 - Historial: vive en cada teléfono (`Pictures/Naranjita`, `naranjita_enviada_*` / `naranjita_recibida_*`).
   Tras reinstalar, la app no ve las fotos anteriores (no pide permiso de lectura).
+- «Guardar la foto original» (0.24.0, apagado por defecto): al enviar una foto de cámara, galería o borrador con retoques,
+  guarda también la original en `Pictures/Naranjita Originales`. Álbum aparte: en `Pictures/Naranjita` la Galería de la app la
+  tomaría por recibida. «Dibujar encima» no guarda nada extra.
 - Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
   Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas`.
 - Capas: `Drawing.layers` es una sola lista de abajo arriba, con `Strokes` (una tanda de trazos) y `Sticker`
@@ -143,7 +146,7 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 
 ## Estado (2026-12-16)
 
-Publicada la **0.23.0** (2026-12-16): fechas que se repiten cada mes. Antes, la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
+Publicada la **0.24.0** (2026-12-16): «Guardar la foto original». Antes, la **0.23.0** (fechas que se repiten cada mes) y la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
 fechas de la app resaltadas y «Sincronizar ahora» con estado. La release (R8) se probó en el emulador antes de publicar.
 En el emulador un video sin reproducir sale en negro (igual en debug); no es un fallo de R8.
 
@@ -230,6 +233,13 @@ Entró:
 **0.23.0** (publicada el 2026-12-16): fechas «Cada mes» (`Item.MONTH`, `daysUntilMonthly`), probadas por Miguel. Es un tipo
 nuevo y no un campo, porque la 0.22 reescribe los ítems sin lo que no conoce; un teléfono con la 0.22 la trata como fecha de
 una vez (si ya pasó, no la muestra).
+
+**Para retomar (2026-12-16):** no hay nada a medias; la 0.24.0 está publicada. Lo que queda (lista dada a Miguel):
+- Decidir qué hacer con la pregunta del día (fase 5).
+- Probar con la pareja en la app real: que los dos actualicen, aviso push con la app cerrada, «Pienso en ti» en segundo
+  plano, que lleguen fechas y deseos, y que la hora de una foto sea la misma en los dos.
+- Probar en el teléfono de Miguel: widget «Nosotros», guardar la copia del emparejamiento en la app real, icono temático.
+- Casos sin probar: corte de red a mitad de un video, «Guardar el video original» apagado, restaurar la copia tras desinstalar.
 
 Sin elegir todavía: qué hacer con la pregunta del día (fase 5).
 
@@ -352,9 +362,8 @@ si se repite ya con la 0.14.1, mirar `logcat` de ese teléfono.
 
 ## Notas de trabajo
 
-- El emulador quedó con la debug del código de la 0.19.0 (con `versionCode` 24, así que ofrece actualizar; la firma
-  es distinta y no puede). «Naranjita Pruebas» del teléfono tiene también ese código, y en las dos hay fechas
-  inventadas («juu», «2yyy»).
+- El emulador quedó con la debug de la 0.24.0 y «Naranjita Pruebas» del teléfono con ese mismo código. En las dos hay
+  fechas, fotos y borradores de prueba.
 - En el emulador, escribir con `adb shell input text` en un diálogo saca del modo táctil y el pager puede saltar a
   Galería (el foco va a sus filtros).
 - Probar en el emulador: tras `install -r`, abrir con `am start -n com.miguel.parejawidget/.MainActivity`. Botón ＋

@@ -225,7 +225,13 @@ fun DrawScreen(store: Store, onClose: () -> Unit) {
                         withContext(Dispatchers.IO) {
                             when {
                                 untouched != null -> enqueuePhoto(ctx, untouched)
-                                asPhoto -> enqueuePhoto(ctx, drawing.toPhoto())
+                                asPhoto -> {
+                                    enqueuePhoto(ctx, drawing.toPhoto())
+                                    // Después de encolar: si eso falla y se reintenta, no quedan dos copias.
+                                    DrawSession.original?.takeIf { store.keepOriginalPhoto }?.let {
+                                        runCatching { LocalFiles.saveOriginal(ctx, it, System.currentTimeMillis()) }
+                                    }
+                                }
                                 else -> enqueueDrawing(ctx, drawing)
                             }
                             Drafts.delete(ctx, DrawSession.draftId)
