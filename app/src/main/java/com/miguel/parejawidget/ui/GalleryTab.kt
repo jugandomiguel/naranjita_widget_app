@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.util.Size
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,7 +68,7 @@ fun GalleryTab(
     var saved by remember { mutableStateOf<List<Drafts.Info>>(emptyList()) }
     suspend fun load() = withContext(Dispatchers.IO) {
         saved = Drafts.list(ctx)
-        all = (LocalFiles.gallery(ctx) + LocalFiles.drawings(ctx)).sortedByDescending { it.ts }
+        all = LocalFiles.all(ctx)
     }
     fun open(p: GalleryPhoto) { selected = p }
     val me = remember(avatarVersion) { LocalFiles.avatar(ctx, true) }
@@ -161,7 +162,14 @@ fun GalleryTab(
         }
     }
     selected?.let { p ->
-        MediaViewer(list, p, onClose = { selected = null }, onDraw = { selected = null; onDraw(it) })
+        MediaViewer(list, p, onClose = { selected = null }, onDraw = { selected = null; onDraw(it) }, onDelete = {
+            selected = null
+            scope.launch {
+                val deleted = withContext(Dispatchers.IO) { runCatching { LocalFiles.delete(ctx, it) }.isSuccess }
+                if (!deleted) Toast.makeText(ctx, "No se pudo borrar", Toast.LENGTH_SHORT).show()
+                load()
+            }
+        })
     }
 }
 

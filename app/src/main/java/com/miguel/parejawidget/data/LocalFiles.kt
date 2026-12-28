@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.miguel.parejawidget.BuildConfig
 import com.miguel.parejawidget.Store
@@ -16,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.io.InputStream
 import java.io.OutputStream
 
 fun ago(ts: Long): String {
@@ -24,6 +26,8 @@ fun ago(ts: Long): String {
 }
 
 data class GalleryPhoto(
+    /** Nombre canónico: une el archivo del álbum con su copia interna. */
+    val name: String,
     val uri: Uri, val sent: Boolean, val ts: Long, val video: Boolean, val drawing: Boolean = false,
     /** Recibida de una pareja anterior: no se le pone la cara ni el nombre de la actual. */
     val former: Boolean = false,
@@ -86,22 +90,36 @@ object LocalFiles {
         sentFile(ctx).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 
     /** Guarda en Imágenes/Naranjita o Películas/Naranjita (sin permisos: Android 10+). */
-    fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false) { it.write(bytes) }
+    fun saveToGallery(ctx: Context, bytes: ByteArray, name: String) = keep(ctx, name, false, { bytes.inputStream() }) {
+        insert(ctx, name, false) { it.write(bytes) }
+    }
+
+    /** Tras guardar en el álbum deja la copia interna; si esta falla, no estorba (se reintenta al abrir la app). */
+    private fun keep(ctx: Context, name: String, drawing: Boolean, source: () -> InputStream, save: () -> Unit) {
+        save()
+        runCatching { Vault.add(ctx, name, drawing, source) }
+    }
 
     /** Los dibujos (lo que nace de un lienzo en blanco) van en su propio álbum. */
     private val DRAWINGS = "Pictures/$ALBUM Notas"
-    fun saveDrawing(ctx: Context, bytes: ByteArray, name: String) = insert(ctx, name, false, DRAWINGS) { it.write(bytes) }
+    fun saveDrawing(ctx: Context, bytes: ByteArray, name: String) = keep(ctx, name, true, { bytes.inputStream() }) {
+        insert(ctx, name, false, DRAWINGS) { it.write(bytes) }
+    }
     fun saveDrawing(ctx: Context, file: File, name: String) =
-        insert(ctx, name, false, DRAWINGS) { out -> file.inputStream().use { it.copyTo(out) } }
+        keep(ctx, name, true, { file.inputStream() }) {
+            insert(ctx, name, false, DRAWINGS) { out -> file.inputStream().use { it.copyTo(out) } }
+        }
     fun drawings(ctx: Context): List<GalleryPhoto> =
-        media(ctx, false, "$DRAWINGS/").map { it.copy(drawing = true) }.sortedByDescending { it.ts }
+        withVault(ctx, media(ctx, false, "$DRAWINGS/").map { it.copy(drawing = true) }, drawing = true).sortedByDescending { it.ts }
 
     /** La foto de antes de retocarla. En álbum aparte: en el principal la Galería la tomaría por una recibida. */
     fun saveOriginal(ctx: Context, bytes: ByteArray, ts: Long) =
         insert(ctx, "naranjita_original_$ts.jpg", false, "Pictures/$ALBUM Originales") { it.write(bytes) }
 
-    fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) =
-        insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } }
+    fun saveToGallery(ctx: Context, file: File, name: String, video: Boolean) {
+        val save = { insert(ctx, name, video) { out -> file.inputStream().use { it.copyTo(out) } } }
+        if (video) save() else keep(ctx, name, false, { file.inputStream() }, save)
+    }
 
     private fun collection(video: Boolean) =
         if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -128,7 +146,38 @@ object LocalFiles {
 
     /** Fotos y videos de Naranjita, de lo más nuevo a lo más viejo. Sin permisos solo se ve lo creado por la app. */
     fun gallery(ctx: Context): List<GalleryPhoto> =
-        (media(ctx, false, "Pictures/$ALBUM/") + media(ctx, true, "Movies/$ALBUM/")).sortedByDescending { it.ts }
+        (withVault(ctx, media(ctx, false, "Pictures/$ALBUM/"), drawing = false) + media(ctx, true, "Movies/$ALBUM/")).sortedByDescending { it.ts }
+
+    /** Fotos, videos y dibujos. */
+    fun all(ctx: Context): List<GalleryPhoto> = (gallery(ctx) + drawings(ctx)).sortedByDescending { it.ts }
+
+    /** Añade lo que ya no está en el álbum pero sigue en la copia interna. */
+    private fun withVault(ctx: Context, album: List<GalleryPhoto>, drawing: Boolean): List<GalleryPhoto> {
+        val names = album.mapTo(mutableSetOf()) { it.name }
+        val store = Store(ctx)
+        val current = store.partnerTag; val legacy = store.legacyTag
+        return album + Vault.list(ctx, drawing).filter { it.name !in names }.map {
+            val uri = FileProvider.getUriForFile(ctx, "${BuildConfig.APPLICATION_ID}.files", it)
+            photo(it.name, uri, it.lastModified(), video = false, 0, current, legacy).copy(drawing = drawing)
+        }
+    }
+
+    /** Borra el archivo del álbum y su copia interna. Falla si algo de eso no se pudo borrar. */
+    fun delete(ctx: Context, p: GalleryPhoto) {
+        val folder = if (p.video) "Movies/$ALBUM/" else if (p.drawing) "$DRAWINGS/" else "Pictures/$ALBUM/"
+        media(ctx, p.video, folder).filter { it.name == p.name }.forEach { ctx.contentResolver.delete(it.uri, null, null) }
+        if (!p.video) Vault.file(ctx, p.name, p.drawing).let { check(!it.exists() || it.delete()) { "no se pudo borrar la copia" } }
+    }
+
+    private fun photo(
+        name: String, uri: Uri, added: Long, video: Boolean, duration: Long, current: String?, legacy: String,
+    ): GalleryPhoto {
+        val sent = name.startsWith("naranjita_enviada_")
+        return GalleryPhoto(
+            canonicalName(name) ?: name, uri, sent = sent, ts = tsFromName(name) ?: added, video = video,
+            duration = duration, former = !sent && !fromPartner(name, current, legacy),
+        )
+    }
 
     private fun media(ctx: Context, video: Boolean, path: String): List<GalleryPhoto> = buildList {
         val store = Store(ctx)
@@ -139,16 +188,10 @@ object LocalFiles {
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(path), null,
         )?.use { c ->
             while (c.moveToNext()) {
-                val name = c.getString(1).orEmpty()
-                val sent = name.startsWith("naranjita_enviada_")
                 add(
-                    GalleryPhoto(
-                        ContentUris.withAppendedId(collection(video), c.getLong(0)),
-                        sent = sent,
-                        ts = tsFromName(name) ?: (c.getLong(2) * 1000),
-                        video = video,
-                        duration = if (video) c.getLong(3) else 0,
-                        former = !sent && !fromPartner(name, current, legacy),
+                    photo(
+                        c.getString(1).orEmpty(), ContentUris.withAppendedId(collection(video), c.getLong(0)),
+                        c.getLong(2) * 1000, video, if (video) c.getLong(3) else 0, current, legacy,
                     ),
                 )
             }

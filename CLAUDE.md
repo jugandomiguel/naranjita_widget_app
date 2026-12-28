@@ -36,6 +36,8 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 | `ui/PhotoTab.kt`, `GalleryTab.kt`, `SettingsTab.kt` | Una pestaña por archivo. Galería: barra segmentada Todo/Fotos/Dibujos, tarjeta «Borradores · N» (abre `DraftsDialog`), vista por filtro calculada bajo demanda en segundo plano (`GalleryView`) y caché de miniaturas (`ThumbCache`) |
 | `ui/MediaViewer.kt` | Visor de la Galería: foto/dibujo con zoom o video (Media3 ExoPlayer), «Ver en la galería» y «Dibujar encima» |
 | `data/Videos.kt` | Compresión a 720p/30 s (Media3 Transformer) y fotograma de portada |
+| `data/Vault.kt` | Copia interna de fotos y dibujos (`filesDir/vault/`), a salvo de «Liberar espacio» |
+| `data/PartnerRestore.kt`, `ui/RestoreUi.kt` | «Recuperar del teléfono de…» (Ajustes): pedir a la pareja lo borrado; permiso, envío y recogida |
 | `data/Dates.kt` | Fecha desde el nombre de archivo, encabezados, recuerdos y horario del recordatorio |
 | `data/Network.kt` | Si la red actual es de uso medido |
 | `data/Cloud.kt` | Todo lo de Firestore: enviar y recibir fotos, videos y dibujos |
@@ -86,6 +88,18 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
 - «Guardar la foto original» (0.24.0, apagado por defecto): al enviar una foto de cámara, galería o borrador con retoques,
   guarda también la original en `Pictures/Naranjita Originales`. Álbum aparte: en `Pictures/Naranjita` la Galería de la app la
   tomaría por recibida. «Dibujar encima» no guarda nada extra.
+- Copia interna (0.25.0): cada foto y dibujo se guarda también en `Vault` (los videos no, por espacio; decisión de Miguel). La
+  Galería junta álbum y copia por nombre canónico (`canonicalName`), así que borrar desde la galería del teléfono ya no la
+  quita de la app: para eso está «Borrar» en el visor. `Vault.backfill` completa lo que falte en cada arranque.
+- Recuperar desde la pareja (0.25.0; Miguel no quiso la vía de Google Fotos): va por `couples/{id}/photos` sin cambiar reglas ni
+  servidor. Sus fichas **no llevan `ts`**, así `photosQuery` no las ve (tampoco en versiones viejas). Pedido en
+  `restore-<deviceId>` con lo que ya se tiene (nombres y SHA-256, cifrado); la otra persona acepta en un diálogo y el permiso
+  queda en su teléfono (`files/restore-plan.json`). `RestoreSendWorker` manda por Wi‑Fi, con 40 MB en espera como máximo y 1500
+  trozos al día. Al guardar se invierte quién envió (`mirrorName`). Fotos y dibujos van solo a la copia interna; los videos, a
+  `Movies/Naranjita`. También vuelve lo que se borró a propósito. Hace falta la 0.25.0 en los dos.
+- Tras un rato en segundo plano Firestore se da por desconectado y falla al momento con `UNAVAILABLE` aunque haya red:
+  `Cloud.reconnecting` lo reconecta y reintenta. Lo usan la recuperación y la recogida normal (`fetchNewPhotos`, que además
+  lee del servidor: de la caché saldría «nada nuevo»). Era intermitente.
 - Dibujos: mismo buzón con `kind=drawing`, como JPEG de 1080×1080 (así una versión anterior los ve como foto).
   Outbox `<id>.draw`. Se guardan en `Pictures/Naranjita Notas`.
 - Capas: `Drawing.layers` es una sola lista de abajo arriba, con `Strokes` (una tanda de trazos) y `Sticker`
@@ -144,7 +158,12 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   en ti»); avisa si es nuevo y de las últimas 24 h. Cada quien publica su `log` (últimos 30 estados y toques) y el
   historial junta los dos.
 
-## Estado (2026-12-16)
+## Estado (2026-12-28)
+
+Publicada la **0.25.0** (2026-12-28): copia interna, «Borrar» en el visor, recuperar desde el teléfono de la pareja y recogida
+en segundo plano más fiable. Probada entre el emulador (con la release) y «Naranjita Pruebas»: 116 archivos con el mismo contenido,
+autor, fecha y tipo; corte de red, rechazar, cancelar por los dos lados y sin conexión, y espera al Wi‑Fi al mandar y al recibir.
+Sin probar: el tope diario de subida y la recuperación entre las apps reales. **Pendiente: que Miguel recupere sus fotos.**
 
 Publicada la **0.24.0** (2026-12-16): «Guardar la foto original». Antes, la **0.23.0** (fechas que se repiten cada mes) y la **0.22.0** (2026-12-16): deslizar entre fotos y videos en el visor, misma hora de publicación en los dos,
 fechas de la app resaltadas y «Sincronizar ahora» con estado. La release (R8) se probó en el emulador antes de publicar.
@@ -360,9 +379,13 @@ La captura muestra la pestaña «Notas» (lápiz), que solo existe de la 0.5.0 a
 posteriores. Miguel le pasó el APK para instalarlo a mano (sin confirmar que quedara). Causa del error sin averiguar;
 si se repite ya con la 0.14.1, mirar `logcat` de ese teléfono.
 
+**2026-12-28, «Liberar espacio» de Google Fotos borró los álbumes de Naranjita del teléfono de Miguel.** Siguen en Google
+Fotos. Al descargarlas la app no las veía (sin permiso de lectura solo ve lo que creó ella): motivó la 0.25.0. Pendiente
+recuperarlas del teléfono de su pareja cuando los dos tengan la 0.25.0.
+
 ## Notas de trabajo
 
-- El emulador quedó con la debug de la 0.24.0 y «Naranjita Pruebas» del teléfono con ese mismo código. En las dos hay
+- El emulador quedó con la 0.25.0 y «Naranjita Pruebas» del teléfono también (el emulador, con la release re-firmada). En las dos hay
   fechas, fotos y borradores de prueba.
 - En el emulador, escribir con `adb shell input text` en un diálogo saca del modo táctil y el pager puede saltar a
   Galería (el foco va a sus filtros).

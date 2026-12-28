@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -54,13 +55,18 @@ private const val MAX_ZOOM = 5f
 
 /** Foto, dibujo o video a pantalla completa, sin salir de la app. Se abre en [start] y se desliza por [items]. */
 @Composable
-fun MediaViewer(items: List<GalleryPhoto>, start: GalleryPhoto, onClose: () -> Unit, onDraw: (GalleryPhoto) -> Unit) {
+fun MediaViewer(
+    items: List<GalleryPhoto>, start: GalleryPhoto, onClose: () -> Unit, onDraw: (GalleryPhoto) -> Unit,
+    /** Sin esto no se ofrece borrar. */
+    onDelete: ((GalleryPhoto) -> Unit)? = null,
+) {
     val ctx = LocalContext.current
     if (items.isEmpty()) return
     val pager = rememberPagerState(items.indexOfFirst { it.uri == start.uri }.coerceAtLeast(0)) { items.size }
     var zoomed by remember { mutableStateOf(false) }
     LaunchedEffect(pager.settledPage) { zoomed = false }
     val p = items[pager.currentPage.coerceIn(items.indices)]
+    var deleting by remember { mutableStateOf<GalleryPhoto?>(null) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -97,7 +103,17 @@ fun MediaViewer(items: List<GalleryPhoto>, start: GalleryPhoto, onClose: () -> U
             Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton(onClick = { openMedia(ctx, p) }) { Text("Ver en la galería") }
                 if (!p.video) TextButton(onClick = { onDraw(p) }) { Text("Dibujar encima") }
+                if (onDelete != null) TextButton(onClick = { deleting = p }) { Text("Borrar") }
             }
+        }
+        deleting?.let { d ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                title = { Text(if (d.video) "¿Borrar este video?" else if (d.drawing) "¿Borrar este dibujo?" else "¿Borrar esta foto?") },
+                text = { Text("Se borra de Naranjita y de la galería de este teléfono. No cambia nada en el de tu pareja.") },
+                confirmButton = { TextButton(onClick = { deleting = null; onDelete?.invoke(d) }) { Text("Borrar") } },
+                dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancelar") } },
+            )
         }
     }
 }

@@ -59,6 +59,13 @@ object Notifier {
             PendingIntent.getActivity(ctx, 5, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
     }
 
+    /** Pedidos de recuperar fotos y cómo acabaron. */
+    fun restore(ctx: Context, title: String, text: String) {
+        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        post(ctx, 7, INCOMING, title, text,
+            PendingIntent.getActivity(ctx, 7, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+
     fun remind(ctx: Context) {
         val i = Intent(ctx, MainActivity::class.java).putExtra("shoot", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         post(ctx, 1, REMIND, "💌 ¡Mándale una foto!", "Toca para tomarla y enviarla", PendingIntent.getActivity(ctx, 1, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

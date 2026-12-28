@@ -3,8 +3,10 @@ package com.miguel.parejawidget.data
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.Blob
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
@@ -18,6 +20,7 @@ import com.miguel.parejawidget.widget.refreshWidgets
 import com.miguel.parejawidget.work.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,11 +73,30 @@ object Cloud {
 
     // ---------- Fotos ----------
 
-    private fun chunkName(i: Int) = i.toString().padStart(4, '0')
+    internal fun chunkName(i: Int) = i.toString().padStart(4, '0')
     /** La hora que se muestra; lo enviado por una versión anterior solo trae la de subida. */
     private fun shownAt(d: DocumentSnapshot, ts: Long) = d.getLong("at")?.coerceAtMost(ts) ?: ts
     /** Los videos usan "parts" en vez de "n": así una versión anterior los ignora en lugar de estropearlos. */
     private fun partsOf(d: DocumentSnapshot): Int? = (d.getLong("n") ?: d.getLong("parts"))?.toInt()
+
+    /** Sube los trozos que falten y devuelve cuántos son en total. [onChunk] recibe los que ya están arriba. */
+    internal suspend fun sendChunks(s: Store, doc: DocumentReference, file: File, id: String, onChunk: suspend (Int) -> Unit): Int {
+        val key = s.key!!
+        val size = file.length()
+        val n = Chunker.count(size)
+        RandomAccessFile(file, "r").use { f ->
+            // De uno en uno para que la barra avance fino.
+            for (i in s.uploaded(id) until n) {
+                val part = ByteArray(minOf(Chunker.CHUNK.toLong(), size - i.toLong() * Chunker.CHUNK).toInt())
+                f.seek(i.toLong() * Chunker.CHUNK); f.readFully(part)
+                val enc = Chunker.encryptPart(key, id, i, n, part)
+                doc.collection("chunks").document(chunkName(i)).set(mapOf("i" to i, "data" to Blob.fromBytes(enc))).await()
+                s.setUploaded(id, i + 1)
+                onChunk(i + 1)
+            }
+        }
+        return n
+    }
 
     /**
      * Sube el original en trozos cifrados y, al final, la "ficha" que avisa al otro teléfono.
@@ -84,21 +106,10 @@ object Cloud {
         val s = Store(ctx); ensureAuth()
         val key = s.key!!
         val size = file.length()
-        val n = Chunker.count(size)
         val doc = couple(s).collection("photos").document(id)
-        RandomAccessFile(file, "r").use { f ->
-            fun percent(chunks: Int) = (minOf(chunks.toLong() * Chunker.CHUNK, size) * 100 / maxOf(size, 1)).toInt()
-            onProgress(percent(s.uploaded(id)))
-            // De uno en uno para que la barra avance fino.
-            for (i in s.uploaded(id) until n) {
-                val part = ByteArray(minOf(Chunker.CHUNK.toLong(), size - i.toLong() * Chunker.CHUNK).toInt())
-                f.seek(i.toLong() * Chunker.CHUNK); f.readFully(part)
-                val enc = Chunker.encryptPart(key, id, i, n, part)
-                doc.collection("chunks").document(chunkName(i)).set(mapOf("i" to i, "data" to Blob.fromBytes(enc))).await()
-                s.setUploaded(id, i + 1)
-                onProgress(percent(i + 1))
-            }
-        }
+        fun percent(chunks: Int) = (minOf(chunks.toLong() * Chunker.CHUNK, size) * 100 / maxOf(size, 1)).toInt()
+        onProgress(percent(s.uploaded(id)))
+        val n = sendChunks(s, doc, file, id) { onProgress(percent(it)) }
         val poster = if (kind == Kind.VIDEO) Videos.poster(file) else file.readBytes()
         val thumb = Crypto.encrypt(key, LocalFiles.makeThumb(poster), "thumb:$id")
         val data = mutableMapOf<String, Any>(
@@ -112,11 +123,27 @@ object Cloud {
         Push.notifyPartner(s)
     }
 
+    /**
+     * Tras un rato en segundo plano Firestore se da por desconectado y rechaza al momento lo que se le pida, aunque ya
+     * haya red. Se le obliga a conectar de nuevo antes de reintentar.
+     */
+    internal suspend fun <T> reconnecting(action: suspend () -> T): T {
+        repeat(2) {
+            try { return action() } catch (e: FirebaseFirestoreException) {
+                if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            }
+            db.disableNetwork().await(); db.enableNetwork().await()
+            delay(2_000)
+        }
+        return action()
+    }
+
     /** Con [force] se baja todo aunque el ajuste pida Wi‑Fi. */
     suspend fun fetchNewPhotos(ctx: Context, force: Boolean = false): Int {
         if (!Store(ctx).paired) return 0
         ensureAuth()
-        return processPhotos(ctx, photosQuery(ctx).get().await().documents, force)
+        // Del servidor: de la caché saldría «nada nuevo» y el aviso se perdería hasta la siguiente revisión.
+        return reconnecting { processPhotos(ctx, photosQuery(ctx).get(Source.SERVER).await().documents, force) }
     }
 
     /**

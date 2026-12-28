@@ -14,10 +14,13 @@ import com.miguel.parejawidget.data.Drafts
 import com.miguel.parejawidget.data.GalleryPhoto
 import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.LocalFiles
+import com.miguel.parejawidget.data.PartnerRestore
 import com.miguel.parejawidget.data.ago
 import com.miguel.parejawidget.widget.refreshWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,9 +39,11 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, openUs: Boolean, onUsOpened:
     DisposableEffect(Unit) {
         var profiles: com.google.firebase.firestore.ListenerRegistration? = null
         var photos: com.google.firebase.firestore.ListenerRegistration? = null
+        var restores: com.google.firebase.firestore.ListenerRegistration? = null
         scope.launch {
             runCatching {
                 Cloud.ensureAuth()
+                restores = PartnerRestore.listen(ctx)
                 profiles = Cloud.listenProfiles(ctx) { docs ->
                     scope.launch { if (withContext(Dispatchers.IO) { Cloud.savePartner(ctx, docs) }) avatarVersion++ }
                 }
@@ -53,8 +58,16 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, openUs: Boolean, onUsOpened:
                 }
             }
         }
-        onDispose { profiles?.remove(); photos?.remove() }
+        onDispose { profiles?.remove(); photos?.remove(); restores?.remove() }
     }
+    // Lo que se recupera del teléfono de la pareja se recoge según llega.
+    LaunchedEffect(Unit) {
+        PartnerRestore.requests.map { all -> all.firstOrNull { it.requester == store.deviceId } }.distinctUntilChanged().collect {
+            withContext(Dispatchers.IO) { runCatching { PartnerRestore.collectNow(ctx) } }
+        }
+    }
+    val restored by PartnerRestore.saved.collectAsState()
+    LaunchedEffect(restored) { if (restored > 0) mediaVersion++ }
     // Al vincular, la pareja necesita saber dónde avisar a este teléfono.
     LaunchedEffect(Unit) { runCatching { Cloud.registerPush(ctx) } }
     // Publica lo editado en «Nosotros», con una pausa para no subir cada letra; al abrir reintenta lo pendiente.
@@ -153,6 +166,7 @@ fun HomeScreen(store: Store, shootOnStart: Boolean, openUs: Boolean, onUsOpened:
         if (wishes) Surface(Modifier.fillMaxSize()) { UsWishes(store, avatarVersion, { avatarVersion++ }) { wishes = false } }
         // Encima de todo, para que deslizar al dibujar no cambie de pestaña.
         if (drawing && DrawSession.active) Surface(Modifier.fillMaxSize()) { DrawScreen(store) { drawing = false; draftsVersion++ } }
+        if (!drawing) RestoreConsent(store)
         full?.let { (oldest, start) ->
             AlertDialog(
                 onDismissRequest = { full = null },

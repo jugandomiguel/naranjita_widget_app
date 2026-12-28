@@ -9,9 +9,16 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-/** `naranjita_enviada_<ts>.jpg` / `naranjita_recibida_<ts>.jpg`; MediaStore puede añadir " (1)". */
+/** `naranjita_enviada_<ts>.jpg` / `naranjita_recibida_<ts>.jpg` (en la 0.1, `naranjita_<ts>.jpg`); MediaStore puede añadir " (1)". */
 fun tsFromName(name: String): Long? =
-    Regex("""^naranjita_(?:enviada|recibida)_(\d+)""").find(name)?.groupValues?.get(1)?.toLongOrNull()
+    Regex("""^naranjita_(?:enviada_|recibida_)?(\d+)""").find(name)?.groupValues?.get(1)?.toLongOrNull()
+
+private val OWN_NAME =
+    Regex("""^(naranjita_(?:\d+|enviada_\d+|recibida_\d+(?:_[0-9a-f]{8})?))(?: ?\(\d+\)|~\d+)?\.(jpe?g|mp4)$""", RegexOption.IGNORE_CASE)
+
+/** El nombre con que lo guardó la app, sin lo que se añade a un archivo repetido; `null` si no es de los suyos. */
+fun canonicalName(name: String): String? =
+    OWN_NAME.find(name)?.destructured?.let { (base, ext) -> base.lowercase() + if (ext.equals("mp4", true)) ".mp4" else ".jpg" }
 
 /** Marca de una pareja para el nombre de lo que manda, sin revelar el id. */
 fun coupleTag(coupleId: String): String =

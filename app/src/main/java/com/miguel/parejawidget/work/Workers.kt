@@ -10,6 +10,7 @@ import com.miguel.parejawidget.Store
 import com.miguel.parejawidget.data.Cloud
 import com.miguel.parejawidget.data.Kind
 import com.miguel.parejawidget.data.LocalFiles
+import com.miguel.parejawidget.data.PartnerRestore
 import com.miguel.parejawidget.data.Videos
 import com.miguel.parejawidget.data.inHours
 import com.miguel.parejawidget.update.Updater
@@ -40,6 +41,8 @@ class SyncWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
             Cloud.fetchNewPhotos(applicationContext, inputData.getBoolean(FORCE, false))
             // Aparte: si falla (p. ej. reglas sin publicar) no debe frenar lo demás.
             runCatching { Cloud.syncProfiles(applicationContext) }
+            runCatching { PartnerRestore.sync(applicationContext) }
+                .onFailure { Log.w("Naranjita", "No se pudo revisar la recuperación", it) }
             refreshWidgets(applicationContext)
             autoUpdate(s)
             Result.success()
@@ -118,6 +121,18 @@ class SendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     }
 }
 
+/** Manda a la pareja lo que aceptó recuperar. Si Android lo corta, sigue por donde iba. */
+class RestoreSendWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
+    override suspend fun doWork(): Result = try {
+        PartnerRestore.sendBatch(applicationContext); Result.success()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("Naranjita", "Falló el envío de lo recuperado", e)
+        if (runAttemptCount < 8) Result.retry() else Result.failure()
+    }
+}
+
 class ReminderWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -164,6 +179,11 @@ object Scheduler {
 
     fun syncOnWifi(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("sync-wifi", ExistingWorkPolicy.KEEP,
         OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(unmetered).build())
+
+    fun restoreSend(ctx: Context) = WorkManager.getInstance(ctx).enqueueUniqueWork("restore-send", ExistingWorkPolicy.KEEP,
+        OneTimeWorkRequestBuilder<RestoreSendWorker>().setConstraints(unmetered)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build())
+    suspend fun cancelRestoreSend(ctx: Context) { WorkManager.getInstance(ctx).cancelUniqueWork("restore-send").await() }
 
     const val SEND_TAG = "send"
 

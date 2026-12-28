@@ -54,6 +54,7 @@ class Store(ctx: Context) {
     /** La foto, el nombre y el cumpleaños propios se conservan y quedan pendientes de subir a la pareja siguiente. */
     fun unpair() = synchronized(Store) {
         p.edit().remove("couple").remove("key").remove("wkey").remove("done").remove("partner").remove("seenNudge")
+            .remove("restoreAt").remove("restoreGot").remove("restoreFailed").remove("restoreResult")
             .putString("me", me.alone().toJson()).putBoolean("avatarUp", false).apply()
     }
 
@@ -172,6 +173,21 @@ class Store(ctx: Context) {
     var seenNudge: Long
         get() = p.getLong("seenNudge", 0)
         set(v) = p.edit().putLong("seenNudge", v).apply()
+
+    /** El pedido propio de recuperación en marcha (0 = ninguno), lo que ya llegó y cómo acabó el último. */
+    val restoreAt: Long get() = p.getLong("restoreAt", 0)
+    val restoreGot: Int get() = p.getInt("restoreGot", 0)
+    val restoreFailed: Int get() = p.getInt("restoreFailed", 0)
+    val restoreResult: String get() = p.getString("restoreResult", "")!!
+    fun startRestore(at: Long) =
+        p.edit().putLong("restoreAt", at).remove("restoreGot").remove("restoreFailed").remove("restoreResult").apply()
+    fun countRestored(ok: Boolean) =
+        if (ok) p.edit().putInt("restoreGot", restoreGot + 1).apply() else p.edit().putInt("restoreFailed", restoreFailed + 1).apply()
+    fun endRestore(result: String) = p.edit().remove("restoreAt").putString("restoreResult", result).apply()
+    /** Trozos subidos ese día para que la pareja recupere lo suyo. */
+    fun restoreChunks(day: String): Int = if (p.getString("restoreDay", "") == day) p.getInt("restoreChunks", 0) else 0
+    fun countRestoreChunk(day: String) =
+        p.edit().putInt("restoreChunks", restoreChunks(day) + 1).putString("restoreDay", day).apply()
 
     private companion object
 }

@@ -46,6 +46,9 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
             keep = it; store.keepOriginalVideo = it
         }
 
+        Section("Fotos perdidas")
+        RestorePhotos(store)
+
         Section("Avisos")
         var notify by remember { mutableStateOf(store.notifyIncoming) }
         SwitchRow("Avisar cuando llegue algo", "Con la app cerrada llega igual; si el teléfono la retiene, puede tardar.", notify) {
@@ -83,7 +86,7 @@ fun SettingsTab(store: Store, onUnpaired: () -> Unit) {
         onDismissRequest = { confirm = false },
         title = { Text("¿Desvincular?") },
         text = { Text("Se borra la clave de este teléfono. Para volver a ver el historial cifrado tendrán que emparejarse con el mismo QR.") },
-        confirmButton = { TextButton(onClick = { store.unpair(); LocalFiles.clearPartnerAvatar(ctx); confirm = false; onUnpaired() }) { Text("Desvincular") } },
+        confirmButton = { TextButton(onClick = { store.unpair(); PartnerRestore.forget(ctx); LocalFiles.clearPartnerAvatar(ctx); confirm = false; onUnpaired() }) { Text("Desvincular") } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancelar") } },
     )
 }
