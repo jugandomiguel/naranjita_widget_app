@@ -158,7 +158,11 @@ Plan original en `~/.claude/plans/quiero-hacer-una-app-rosy-grove-of-*.md`.
   en ti»); avisa si es nuevo y de las últimas 24 h. Cada quien publica su `log` (últimos 30 estados y toques) y el
   historial junta los dos.
 
-## Estado (2026-12-28)
+## Estado (2026-12-29)
+
+Publicada la **0.25.1** (2026-12-29): la app se cerraba si llegaba una foto con el visor abierto (visto en el teléfono de Miguel
+al recuperar). En `MediaViewer` el estado del pager va **dentro** del `Dialog`: fuera, el número de páginas cambia antes que la
+lista. Reproducido y comprobado en el emulador, también con la release.
 
 Publicada la **0.25.0** (2026-12-28): copia interna, «Borrar» en el visor, recuperar desde el teléfono de la pareja y recogida
 en segundo plano más fiable. Probada entre el emulador (con la release) y «Naranjita Pruebas»: 116 archivos con el mismo contenido,
@@ -385,7 +389,7 @@ recuperarlas del teléfono de su pareja cuando los dos tengan la 0.25.0.
 
 ## Notas de trabajo
 
-- El emulador quedó con la 0.25.0 y «Naranjita Pruebas» del teléfono también (el emulador, con la release re-firmada). En las dos hay
+- El emulador quedó con la 0.25.1 y «Naranjita Pruebas» del teléfono con la 0.25.0 (el emulador, con la release re-firmada). En las dos hay
   fechas, fotos y borradores de prueba.
 - En el emulador, escribir con `adb shell input text` en un diálogo saca del modo táctil y el pager puede saltar a
   Galería (el foco va a sus filtros).

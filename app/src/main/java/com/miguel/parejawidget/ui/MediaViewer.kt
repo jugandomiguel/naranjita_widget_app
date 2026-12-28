@@ -62,12 +62,13 @@ fun MediaViewer(
 ) {
     val ctx = LocalContext.current
     if (items.isEmpty()) return
-    val pager = rememberPagerState(items.indexOfFirst { it.uri == start.uri }.coerceAtLeast(0)) { items.size }
-    var zoomed by remember { mutableStateOf(false) }
-    LaunchedEffect(pager.settledPage) { zoomed = false }
-    val p = items[pager.currentPage.coerceIn(items.indices)]
     var deleting by remember { mutableStateOf<GalleryPhoto?>(null) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Dentro del diálogo: fuera, el número de páginas cambia antes que la lista y falla si llega una foto con el visor abierto.
+        val pager = rememberPagerState(items.indexOfFirst { it.uri == start.uri }.coerceAtLeast(0)) { items.size }
+        var zoomed by remember { mutableStateOf(false) }
+        LaunchedEffect(pager.settledPage) { zoomed = false }
+        val p = items[pager.currentPage.coerceIn(items.indices)]
         Column(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClose, Modifier.semantics { contentDescription = "Cerrar" }) {
